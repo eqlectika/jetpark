@@ -606,6 +606,11 @@ if (!['day', 'week', 'month', 'all'].includes(selectedTimeframe)) selectedTimefr
 
 let banks = Array.isArray(store.get('banks', null)) ? store.get('banks', []) : [];
 let bankArchCounters = store.get('bank_arch_counters', {}) || {};
+let mqttOutbox = Array.isArray(store.get('mqtt_outbox', null)) ? store.get('mqtt_outbox', []) : [];
+
+function saveMqttOutbox(){
+  store.set('mqtt_outbox', mqttOutbox.slice(-60));
+}
 
 
 function normalizeExpenseHistory(list){
@@ -699,6 +704,7 @@ function routeAuthorFee(amount, source){
   const rounded = Number(numAmt.toFixed(2));
   if (myPeerId === AUTHOR_ID){
     recordTokenDelta(rounded, `Author share (${source})`, false);
+    return;
   }
   publishMqtt({
     type: 'AUTHOR_SHARE',
@@ -706,7 +712,7 @@ function routeAuthorFee(amount, source){
     amount: rounded,
     source,
     from: myPeerId
-  });
+  }, { queueWhenAlone: true });
 }
 
 const peerIdInput = document.getElementById('peerIdInput');
@@ -1494,11 +1500,20 @@ const backgroundPlanets = [];
    ========================================================= */
 const BROKER_URL = 'wss://test.mosquitto.org:8081/mqtt';
 const TOPIC = 'outside_in_planet/megacity/v1';
+const LIVE_MSG_MAX_AGE_MS = 25000;
+const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 let mqttClient = null;
 const remotePeers = new Map();
 let lastPublishedPos = { x: player.position.x, y: player.position.y, z: player.position.z };
-const seenMsgKeys = new Map();
+const seenMsgIds = new Map();
 let lastStatePublishMs = 0;
+let lastBankSyncMs = 0;
+let hadElsePreviously = false;
+
+function createMsgId(){
+  return clientId + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+}
 
 function createPeerSubjectGroup(labelText){
   const group = new THREE.Group();
@@ -1580,6 +1595,114 @@ function updatePeerLabelsScreenPosition(){
   }
 }
 
+function getPublicBanksSnapshot(){
+  return banks
+    .filter(b => b.owner === myPeerId)
+    .slice(0, 40)
+    .map(b => ({
+      id: b.id,
+      name: b.name,
+      arch: b.arch,
+      owner: b.owner,
+      mode: b.mode,
+      tokens: Number(b.tokens || 0),
+      dir: Array.isArray(b.dir) ? b.dir : [1, 0, 0],
+      side: b.side === -1 ? -1 : 1,
+      surfaceR: Number(b.surfaceR || PLANET_RADIUS),
+      color: Number(b.color || linePalette[0]),
+      ts: Number(b.ts || Date.now())
+    }));
+}
+
+function publishBanksSync(force = false){
+  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  const now = Date.now();
+  if (!force && (now - lastBankSyncMs) < 12000) return;
+  const myBanks = getPublicBanksSnapshot();
+  if (!myBanks.length) return;
+  lastBankSyncMs = now;
+  publishMqtt({
+    type: 'BANK_SYNC',
+    banks: myBanks
+  });
+}
+
+function mergeRemoteBanks(remoteList){
+  if (!Array.isArray(remoteList) || !remoteList.length) return;
+  let changed = false;
+  for (const rb of remoteList){
+    if (!rb || typeof rb.id !== 'string' || !Array.isArray(rb.dir) || rb.dir.length !== 3) continue;
+    if (rb.owner === myPeerId) continue;
+
+    const cleanBank = {
+      id: rb.id,
+      name: String(rb.name || 'Bank'),
+      arch: String(rb.arch || 'ziggurat'),
+      owner: String(rb.owner || 'Peer'),
+      mode: ['sky', 'flat', 'cube'].includes(rb.mode) ? rb.mode : 'sky',
+      tokens: Math.max(0, Number(rb.tokens || 0)),
+      dir: [Number(rb.dir[0]) || 0, Number(rb.dir[1]) || 1, Number(rb.dir[2]) || 0],
+      side: rb.side === -1 ? -1 : 1,
+      surfaceR: Number(rb.surfaceR || PLANET_RADIUS),
+      color: Number(rb.color || linePalette[0]),
+      ts: Number(rb.ts || Date.now())
+    };
+
+    const existingIdx = banks.findIndex(b => b.id === cleanBank.id);
+    if (existingIdx === -1){
+      banks.push(cleanBank);
+      refreshBankMesh(cleanBank);
+      changed = true;
+    } else {
+      const cur = banks[existingIdx];
+      if (cleanBank.tokens !== cur.tokens || cleanBank.mode !== cur.mode || cleanBank.owner !== cur.owner){
+        banks[existingIdx] = cleanBank;
+        refreshBankMesh(cleanBank);
+        changed = true;
+      }
+    }
+  }
+  if (changed){
+    banks = banks.slice(0, 160);
+    saveBanks();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+      renderBanksTable();
+    }
+  }
+}
+
+function flushMqttOutbox(){
+  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  if (!mqttOutbox.length) return;
+
+  const now = Date.now();
+  mqttOutbox = mqttOutbox.filter(item => item && (now - (item.queuedAt || now)) < OUTBOX_MAX_AGE_MS);
+  if (!mqttOutbox.length){
+    saveMqttOutbox();
+    return;
+  }
+
+  const remaining = [];
+  for (const item of mqttOutbox){
+    const sent = sendRawMqtt(item.payload, item.msgId);
+    if (!sent) remaining.push(item);
+  }
+  mqttOutbox = remaining;
+  saveMqttOutbox();
+}
+
+function enqueueWhenElse(payload, msgId){
+  const now = Date.now();
+  mqttOutbox = mqttOutbox.filter(item => item && (now - (item.queuedAt || now)) < OUTBOX_MAX_AGE_MS);
+  if (mqttOutbox.some(item => item.msgId === msgId)) return;
+  mqttOutbox.push({
+    msgId,
+    queuedAt: now,
+    payload
+  });
+  saveMqttOutbox();
+}
+
 function updatePresenceUI(){
   const now = Date.now();
   for (const [id, entry] of remotePeers.entries()){
@@ -1589,16 +1712,26 @@ function updatePresenceUI(){
       remotePeers.delete(id);
     }
   }
-  if (!mqttClient || !mqttClient.connected){
+  const isConnected = Boolean(mqttClient && mqttClient.connected);
+  const hasElse = isConnected && remotePeers.size > 0;
+
+  if (!isConnected){
     presenceBadge.textContent = 'Offline';
     presenceBadge.className = 'presence-badge alone';
-  } else if (remotePeers.size > 0){
+  } else if (hasElse){
     presenceBadge.textContent = `Else (${remotePeers.size})`;
     presenceBadge.className = 'presence-badge else';
   } else {
     presenceBadge.textContent = 'Alone';
     presenceBadge.className = 'presence-badge alone';
   }
+
+  if (hasElse && !hadElsePreviously){
+    publishCurrentState(true);
+    publishBanksSync(true);
+    flushMqttOutbox();
+  }
+  hadElsePreviously = hasElse;
 }
 
 function publishCurrentState(force = false){
@@ -1624,26 +1757,49 @@ function publishCurrentState(force = false){
 }
 
 function isDuplicateMqttMessage(data){
-  const key = `${data.sid || ''}|${data.sender || ''}|${data.type || ''}|${data.ts || 0}`;
   const now = Date.now();
-  for (const [k, exp] of seenMsgKeys.entries()){
-    if (exp < now) seenMsgKeys.delete(k);
+  for (const [k, exp] of seenMsgIds.entries()){
+    if (exp < now) seenMsgIds.delete(k);
   }
-  if (seenMsgKeys.has(key)) return true;
-  seenMsgKeys.set(key, now + 5000);
+  const key = data.msgId
+    ? String(data.msgId)
+    : `${data.sid || ''}|${data.sender || ''}|${data.type || ''}|${data.ts || 0}`;
+  if (seenMsgIds.has(key)) return true;
+  seenMsgIds.set(key, now + 120000);
   return false;
 }
 
-function publishMqtt(payload){
-  if (!mqttClient || !mqttClient.connected) return;
+function sendRawMqtt(payload, fixedMsgId = null){
+  if (!mqttClient || !mqttClient.connected) return false;
   const msg = Object.assign({
+    msgId: fixedMsgId || createMsgId(),
     sid: clientId,
     sender: myPeerId,
     ts: Date.now()
   }, payload);
   try{
     mqttClient.publish(TOPIC, JSON.stringify(msg), { qos: 0 });
-  }catch{}
+    return true;
+  }catch{
+    return false;
+  }
+}
+
+function publishMqtt(payload, options = {}){
+  const queueWhenAlone = Boolean(options.queueWhenAlone);
+  const msgId = options.msgId || createMsgId();
+  const hasElseNow = Boolean(mqttClient && mqttClient.connected && remotePeers.size > 0);
+
+  if (queueWhenAlone && !hasElseNow){
+    enqueueWhenElse(payload, msgId);
+    return false;
+  }
+
+  const sent = sendRawMqtt(payload, msgId);
+  if (!sent && queueWhenAlone){
+    enqueueWhenElse(payload, msgId);
+  }
+  return sent;
 }
 
 function connectMqttBroker(){
@@ -1666,9 +1822,11 @@ function connectMqttBroker(){
       updatePresenceUI();
       publishCurrentState(true);
       publishMqtt({ type: 'SYNC_REQUEST' });
+      flushMqttOutbox();
     });
 
     mqttClient.on('offline', () => {
+      hadElsePreviously = false;
       updatePresenceUI();
     });
 
@@ -1682,20 +1840,36 @@ function connectMqttBroker(){
       if (!data || data.sid === clientId) return;
       if (isDuplicateMqttMessage(data)) return;
 
+      const now = Date.now();
+      const msgAge = Math.abs(now - Number(data.ts || now));
+
       if (data.type === 'STATE' && Array.isArray(data.pos) && data.pos.length === 3){
+        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
         const peerKey = data.sid || data.sender || 'Peer';
         const peerLabel = data.sender || 'Peer';
+        const wasKnown = remotePeers.has(peerKey);
         const entry = getOrCreateRemotePeer(peerKey, peerLabel);
         entry.mesh.position.set(data.pos[0], data.pos[1], data.pos[2]);
-        entry.lastSeen = Date.now();
+        entry.lastSeen = now;
         updatePresenceUI();
+        if (!wasKnown){
+          publishCurrentState(true);
+          publishBanksSync(true);
+          flushMqttOutbox();
+        }
       } else if (data.type === 'SYNC_REQUEST'){
         publishCurrentState(true);
+        publishBanksSync(true);
+        flushMqttOutbox();
+      } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
+        mergeRemoteBanks(data.banks);
       } else if (data.type === 'CHAT' && typeof data.text === 'string'){
+        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
       } else if (data.type === 'PEER_HACKED' && (data.targetSid === clientId || data.target === myPeerId)){
+        if (msgAge > 8000) return;
         const stolen = Math.min(tokens, Number(data.amount || 1));
         if (stolen > 0){
           recordTokenDelta(-stolen, `Hacked by ${data.attacker || data.sender || 'peer'}`, true);
@@ -1736,8 +1910,10 @@ let lastSyncRequestMs = 0;
 setInterval(() => {
   publishCurrentState(false);
   updatePresenceUI();
+  publishBanksSync(false);
+  flushMqttOutbox();
   const now = Date.now();
-  if (mqttClient && mqttClient.connected && (now - lastSyncRequestMs) > 6000){
+  if (mqttClient && mqttClient.connected && remotePeers.size === 0 && (now - lastSyncRequestMs) > 9000){
     lastSyncRequestMs = now;
     publishMqtt({ type: 'SYNC_REQUEST' });
   }
@@ -2210,6 +2386,7 @@ function flushBuildSession(){
     const label = ticks > 1 ? `Build ${bank.name} (${ticks} ticks)` : `Build ${bank.name}`;
     appendExpenseEntry(-spent, label);
     saveEconomy();
+    publishBanksSync(true);
     if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
       renderExpenseHistory();
     }
@@ -2630,7 +2807,7 @@ document.getElementById('sendTokensBtn').addEventListener('click', () => {
   const net = Number((amt - fee).toFixed(2));
   recordTokenDelta(-amt, `Transfer to ${to}`, true);
   if (fee > 0) routeAuthorFee(fee, 'transfer');
-  publishMqtt({ type: 'TRANSFER', to, amount: net });
+  publishMqtt({ type: 'TRANSFER', to, amount: net }, { queueWhenAlone: true });
   drawChart();
   renderExpenseHistory();
 });
