@@ -17,13 +17,15 @@
 }
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:var(--app-font)}
 html,body{
-  width:100dvw;height:100dvh;overflow:hidden;
+  width:100%;height:100%;overflow:hidden;
   touch-action:none;-ms-touch-action:none;background:#0a0a12;color:#eef2ff;
   font-family:var(--app-font);
 }
+
 canvas{
   display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;
 }
+
 
 #throttleArea,#controlArea{
   position:fixed;top:0;height:100dvh;width:50vw;z-index:10;pointer-events:auto;touch-action:none;
