@@ -697,6 +697,47 @@ function recordTokenDelta(delta, reason, isExpense = false, skipHistoryLog = fal
   return actualDelta;
 }
 
+const HACK_SESSION_IDLE_MS = 1500;
+const incomingHackSessions = new Map();
+
+function flushIncomingHack(attackerKey){
+  const sess = incomingHackSessions.get(attackerKey);
+  if (!sess) return;
+  if (sess.timer){
+    clearTimeout(sess.timer);
+    sess.timer = null;
+  }
+  incomingHackSessions.delete(attackerKey);
+
+  const total = Number(sess.amount.toFixed(2));
+  if (total > 0){
+    const label = sess.ticks > 1
+      ? `Hacked by ${attackerKey} (${sess.ticks} ticks)`
+      : `Hacked by ${attackerKey}`;
+    appendExpenseEntry(-total, label);
+    saveEconomy();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+    }
+  }
+}
+
+function queueIncomingHack(attackerName, stolenAmt){
+  const actualDelta = recordTokenDelta(-stolenAmt, `Hacked by ${attackerName}`, true, true);
+  const lostNow = Math.abs(actualDelta);
+  if (lostNow <= 0) return;
+
+  let sess = incomingHackSessions.get(attackerName);
+  if (!sess){
+    sess = { amount: 0, ticks: 0, timer: null };
+    incomingHackSessions.set(attackerName, sess);
+  }
+  sess.amount = Number((sess.amount + lostNow).toFixed(2));
+  sess.ticks += 1;
+
+  if (sess.timer) clearTimeout(sess.timer);
+  sess.timer = setTimeout(() => flushIncomingHack(attackerName), HACK_SESSION_IDLE_MS);
+}
 
 function routeAuthorFee(amount, source){
   const numAmt = Number(amount);
@@ -1868,11 +1909,11 @@ function connectMqttBroker(){
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
-      } else if (data.type === 'PEER_HACKED' && (data.targetSid === clientId || data.target === myPeerId)){
+          } else if (data.type === 'PEER_HACKED' && (data.targetSid === clientId || data.target === myPeerId)){
         if (msgAge > 8000) return;
         const stolen = Math.min(tokens, Number(data.amount || 1));
         if (stolen > 0){
-          recordTokenDelta(-stolen, `Hacked by ${data.attacker || data.sender || 'peer'}`, true);
+          queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
         }
       } else if (data.type === 'AUTHOR_SHARE' && data.to === myPeerId){
         const shareAmt = Number(data.amount || 0);
@@ -1959,10 +2000,14 @@ peerIdInput.addEventListener('blur', () => {
 
 window.addEventListener('pagehide', () => {
   stopBankBuilding();
+  for (const key of Array.from(incomingHackSessions.keys())){
+    flushIncomingHack(key);
+  }
   applyPeerIdInput(false);
   store.set('peer_id', myPeerId);
   saveEconomy();
 });
+
 
 
 /* =========================================================
