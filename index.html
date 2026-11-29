@@ -2309,11 +2309,6 @@ function buildBankMesh(bank){
   group.add(orn);
   group.userData.ornament = orn;
 
-  // Owner label sprite
-  const sprite = makeOwnerLabelSprite(bank.owner, bank.color);
-  group.add(sprite);
-  group.userData.labelSprite = sprite;
-
   // Position & orientation on sphere
   const dir = new THREE.Vector3(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
   const normal = dir.clone().multiplyScalar(bank.side);
@@ -2400,11 +2395,7 @@ function refreshBankMesh(bank){
       disposeBankMesh(group.userData.ornament);
       group.userData.ornament = null;
     }
-    if (group.userData.labelSprite){
-      group.remove(group.userData.labelSprite);
-      disposeBankMesh(group.userData.labelSprite);
-      group.userData.labelSprite = null;
-    }
+
     applyBankShape(group, bank);
 
     const orn = new THREE.Group();
@@ -2415,10 +2406,6 @@ function refreshBankMesh(bank){
     group.add(orn);
     group.userData.ornament = orn;
 
-    const sprite = makeOwnerLabelSprite(bank.owner, bank.color);
-    sprite.position.set(0, topY + 4, 0);
-    group.add(sprite);
-    group.userData.labelSprite = sprite;
   } else {
     group = buildBankMesh(bank);
     bankMeshes.set(bank.id, group);
@@ -2660,20 +2647,14 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 function updateBanksAnimation(nowSec){
-  camera.getWorldPosition(_tmpVec3);
   for (const group of bankMeshes.values()){
-    const sprite = group.userData.labelSprite;
-    if (sprite){
-      const dx = _tmpVec3.x - group.position.x;
-      const dz = _tmpVec3.z - group.position.z;
-      sprite.material.rotation = Math.atan2(dx, dz);
-    }
     const orn = group.userData.ornament;
     if (orn){
       orn.rotation.y += 0.01;
     }
   }
 }
+
 
 function rebuildAllBanks(){
   for (const bank of banks){
