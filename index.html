@@ -2331,10 +2331,12 @@ function updateBankLabelsScreenPosition(){
     ? body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5))
     : 0;
   const orn = group.userData.ornament;
+  const ornY = orn ? orn.position.y : topLocalY;
   const ornScale = orn ? orn.scale.y : 0.12;
-  const tipLocalY = topLocalY + 7.4 * ornScale;
+  const tipLocalY = ornY + 7.4 * ornScale;
   const anchorPos = group.localToWorld(new THREE.Vector3(0, tipLocalY, 0));
   const projected = anchorPos.clone().project(camera);
+
 
 
 
@@ -2435,8 +2437,11 @@ function buildBankMesh(bank){
   // Ornament (miniature architecture)
   const orn = new THREE.Group();
   addArchAccentToParent(orn, bank.arch, 0, 0.12, bank.color, false);
+  const topLocalY = body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5));
+  orn.position.set(0, topLocalY, 0);
   group.add(orn);
   group.userData.ornament = orn;
+
 
   // Position & orientation on sphere
   const dir = new THREE.Vector3(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
@@ -2534,6 +2539,8 @@ function refreshBankMesh(bank){
     orn.position.set(0, topY, 0);
     group.add(orn);
     group.userData.ornament = orn;
+    group.updateMatrixWorld(true);
+
 
   } else {
     group = buildBankMesh(bank);
