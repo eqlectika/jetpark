@@ -431,14 +431,17 @@ canvas#statsChart:active{cursor:grabbing}
     </div>
     <div class="hist-list" id="expenseHistoryList"></div>
 
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <strong style="font-size:13px">Banks</strong>
-      <div style="display:flex;gap:6px">
-        <button class="act-btn secondary" id="selectAllBanksBtn">Select All</button>
-        <button class="act-btn danger" id="withdrawSelectedBanksBtn" disabled>Withdrawal Selected</button>
-      </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <strong style="font-size:13px">Banks</strong>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="act-btn secondary" type="button" id="sortBanksOrderBtn">Order</button>
+      <button class="act-btn secondary" type="button" id="sortBanksTokensBtn">Deposit</button>
+      <button class="act-btn secondary" type="button" id="selectAllBanksBtn">Select All</button>
+      <button class="act-btn danger" type="button" id="withdrawSelectedBanksBtn" disabled>Withdrawal Selected</button>
     </div>
-    <div class="hist-list" id="banksList"></div>
+  </div>
+  <div class="hist-list" id="banksList"></div>
+
   </div>
 </div>
 
@@ -3075,6 +3078,47 @@ function syncBanksButtonsState(){
       : 'Select All';
 }
 
+let bankSortMode = 'order'; // 'order' | 'tokens_desc' | 'tokens_asc'
+const sortBanksOrderBtn = document.getElementById('sortBanksOrderBtn');
+const sortBanksTokensBtn = document.getElementById('sortBanksTokensBtn');
+
+function syncBankSortButtons(){
+  if (sortBanksOrderBtn){
+    sortBanksOrderBtn.classList.toggle('secondary', bankSortMode !== 'order');
+  }
+  if (sortBanksTokensBtn){
+    const isTokenSort = bankSortMode === 'tokens_desc' || bankSortMode === 'tokens_asc';
+    sortBanksTokensBtn.classList.toggle('secondary', !isTokenSort);
+    sortBanksTokensBtn.textContent = bankSortMode === 'tokens_asc' ? 'Deposit ↑' : 'Deposit ↓';
+  }
+}
+
+function getSortedBanks(){
+  if (bankSortMode === 'tokens_desc'){
+    return [...banks].sort((a, b) => Number(b.tokens || 0) - Number(a.tokens || 0));
+  }
+  if (bankSortMode === 'tokens_asc'){
+    return [...banks].sort((a, b) => Number(a.tokens || 0) - Number(b.tokens || 0));
+  }
+  return [...banks];
+}
+
+if (sortBanksOrderBtn){
+  sortBanksOrderBtn.addEventListener('click', () => {
+    bankSortMode = 'order';
+    syncBankSortButtons();
+    renderBanksTable();
+  });
+}
+
+if (sortBanksTokensBtn){
+  sortBanksTokensBtn.addEventListener('click', () => {
+    bankSortMode = bankSortMode === 'tokens_desc' ? 'tokens_asc' : 'tokens_desc';
+    syncBankSortButtons();
+    renderBanksTable();
+  });
+}
+
 function renderBanksTable(){
   banksListEl.innerHTML = '';
   if (!banks.length){
@@ -3090,7 +3134,10 @@ function renderBanksTable(){
     if (!existingIds.has(id)) selectedBankIds.delete(id);
   }
 
-  banks.forEach((bank) => {
+  syncBankSortButtons();
+  const visibleBanks = getSortedBanks();
+  
+  visibleBanks.forEach((bank) => {
     const isMine = bank.owner === myPeerId;
     const row = document.createElement('div');
     row.className = 'hist-item' + (selectedBankIds.has(bank.id) ? ' sel' : '');
