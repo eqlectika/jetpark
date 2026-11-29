@@ -2425,64 +2425,47 @@ function refreshBankMesh(bank){
   }
 }
 
-function isPointInsideSolidTerrain(p){
-  const r = p.length();
-  if (r < 0.001) return false;
-  const d = p.clone().divideScalar(r);
-  const info = sampleTerrainAtDir(d);
-  if (info.isPassThrough) return false;
-  return r >= info.innerSolidR && r <= info.outerSolidR;
-}
-
-function raycastSolidSurface(origin, dir, maxDist = 4000, step = 12){
-  if (isPointInsideSolidTerrain(origin)) return null;
-
-  let prevP = origin.clone();
-  for (let dist = step; dist <= maxDist; dist += step){
-    const curP = origin.clone().addScaledVector(dir, dist);
-    if (isPointInsideSolidTerrain(curP)){
-      let a = prevP;
-      let b = curP;
-      for (let k = 0; k < 20; k++){
-        const m = a.clone().add(b).multiplyScalar(0.5);
-        if (isPointInsideSolidTerrain(m)) b = m;
-        else a = m;
-      }
-      const hitPoint = a.clone().add(b).multiplyScalar(0.5);
-      const hitR = hitPoint.length();
-      if (hitR < 0.001) return null;
-
-      const hitDir = hitPoint.clone().divideScalar(hitR);
-      const info = sampleTerrainAtDir(hitDir);
-      if (info.isPassThrough) return null;
-
-      const outsideApproach = a.length() >= hitR;
-      return {
-        dir: hitDir,
-        side: outsideApproach ? 1 : -1,
-        surfaceR: outsideApproach ? info.outerSolidR : info.innerSolidR
-      };
-    }
-    prevP = curP;
-  }
-  return null;
-}
-
 function createBankAtCenter(){
   if (tokens < 1) return null;
 
   const origin = camera.getWorldPosition(new THREE.Vector3());
-  const dir = new THREE.Vector3(0, 0, -1)
-    .applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()))
-    .normalize();
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
 
-  const hit = raycastSolidSurface(origin, dir, 4000, 12);
-  if (!hit) return null;
+  const playerR = player.position.length();
+  const fromInside = playerR < PLANET_RADIUS;
 
-  const surfDir = hit.dir;
-  const surfaceR = hit.surfaceR;
-  const side = hit.side;
+  let hitR = PLANET_RADIUS;
+  let hitDir = dir.clone();
+  let prevInside = origin.length() < PLANET_RADIUS;
 
+  const maxSteps = 200;
+  const step = 20;
+  for (let i = 1; i <= maxSteps; i++){
+    const p = origin.clone().addScaledVector(dir, step * i);
+    const r = p.length();
+    const inside = r < PLANET_RADIUS;
+    if (inside !== prevInside){
+      let a = origin.clone().addScaledVector(dir, step * (i - 1));
+      let b = p;
+      for (let k = 0; k < 20; k++){
+        const m = a.clone().add(b).multiplyScalar(0.5);
+        if ((m.length() < PLANET_RADIUS) === prevInside) a = m;
+        else b = m;
+      }
+      const hit = a.clone().add(b).multiplyScalar(0.5);
+      hitR = hit.length();
+      hitDir = hit.clone().normalize();
+      break;
+    }
+    prevInside = inside;
+  }
+
+  const info = sampleTerrainAtDir(hitDir);
+  const surfaceR = fromInside
+    ? Math.min(info.innerSolidR, hitR)
+    : Math.max(info.outerSolidR, hitR);
+  const side = fromInside ? -1 : 1;
+  const surfDir = hitDir.clone();
 
   const archObj = nearestArchForDir(surfDir);
   const archName = archObj.spec.arch;
