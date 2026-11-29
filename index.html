@@ -434,10 +434,9 @@ canvas#statsChart:active{cursor:grabbing}
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
     <strong style="font-size:13px">Banks</strong>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button class="act-btn secondary" type="button" id="sortBanksOrderBtn">Order</button>
-      <button class="act-btn secondary" type="button" id="sortBanksTokensBtn">Deposit</button>
       <button class="act-btn secondary" type="button" id="selectAllBanksBtn">Select All</button>
       <button class="act-btn danger" type="button" id="withdrawSelectedBanksBtn" disabled>Withdrawal Selected</button>
+      <button class="act-btn secondary" type="button" id="sortBanksBtn">Sort</button>
     </div>
   </div>
   <div class="hist-list" id="banksList"></div>
@@ -3090,17 +3089,19 @@ function syncBanksButtonsState(){
 }
 
 let bankSortMode = 'order'; // 'order' | 'tokens_desc' | 'tokens_asc'
-const sortBanksOrderBtn = document.getElementById('sortBanksOrderBtn');
-const sortBanksTokensBtn = document.getElementById('sortBanksTokensBtn');
+const sortBanksBtn = document.getElementById('sortBanksBtn');
 
-function syncBankSortButtons(){
-  if (sortBanksOrderBtn){
-    sortBanksOrderBtn.classList.toggle('secondary', bankSortMode !== 'order');
-  }
-  if (sortBanksTokensBtn){
-    const isTokenSort = bankSortMode === 'tokens_desc' || bankSortMode === 'tokens_asc';
-    sortBanksTokensBtn.classList.toggle('secondary', !isTokenSort);
-    sortBanksTokensBtn.textContent = bankSortMode === 'tokens_asc' ? 'Deposit ↑' : 'Deposit ↓';
+function syncBankSortButton(){
+  if (!sortBanksBtn) return;
+  if (bankSortMode === 'tokens_desc'){
+    sortBanksBtn.textContent = 'Deposit ↓';
+    sortBanksBtn.classList.remove('secondary');
+  } else if (bankSortMode === 'tokens_asc'){
+    sortBanksBtn.textContent = 'Deposit ↑';
+    sortBanksBtn.classList.remove('secondary');
+  } else {
+    sortBanksBtn.textContent = 'Time';
+    sortBanksBtn.classList.add('secondary');
   }
 }
 
@@ -3114,21 +3115,16 @@ function getSortedBanks(){
   return [...banks];
 }
 
-if (sortBanksOrderBtn){
-  sortBanksOrderBtn.addEventListener('click', () => {
-    bankSortMode = 'order';
-    syncBankSortButtons();
+if (sortBanksBtn){
+  sortBanksBtn.addEventListener('click', () => {
+    if (bankSortMode === 'order') bankSortMode = 'tokens_desc';
+    else if (bankSortMode === 'tokens_desc') bankSortMode = 'tokens_asc';
+    else bankSortMode = 'order';
+    syncBankSortButton();
     renderBanksTable();
   });
 }
 
-if (sortBanksTokensBtn){
-  sortBanksTokensBtn.addEventListener('click', () => {
-    bankSortMode = bankSortMode === 'tokens_desc' ? 'tokens_asc' : 'tokens_desc';
-    syncBankSortButtons();
-    renderBanksTable();
-  });
-}
 
 function renderBanksTable(){
   banksListEl.innerHTML = '';
@@ -3145,7 +3141,8 @@ function renderBanksTable(){
     if (!existingIds.has(id)) selectedBankIds.delete(id);
   }
 
-  syncBankSortButtons();
+  syncBankSortButton();
+
   const visibleBanks = getSortedBanks();
   
   visibleBanks.forEach((bank) => {
