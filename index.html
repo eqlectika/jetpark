@@ -322,6 +322,9 @@ canvas#statsChart:active{cursor:grabbing}
   z-index: 6;
   display: none;
 }
+#toggleBankLabelsBtn.is-off{
+  opacity: 0.65;
+}
 
 </style>
 </head>
@@ -332,6 +335,7 @@ canvas#statsChart:active{cursor:grabbing}
 <div class="top-left-hud">
   <span id="presenceBadge" class="presence-badge alone">Alone</span>
   <button id="helpBtn" class="top-btn">Help</button>
+  <button id="toggleBankLabelsBtn" type="button">Sign</button>
 </div>
 
 <div class="top-right-hud">
@@ -2242,6 +2246,30 @@ const bankLabelsLayer = document.createElement('div');
 bankLabelsLayer.id = 'bankLabelsLayer';
 document.body.appendChild(bankLabelsLayer);
 
+let showBankLabels = true;
+const toggleBankLabelsBtn = document.getElementById('toggleBankLabelsBtn');
+
+function applyBankLabelsVisibility(){
+  if (bankLabelsLayer){
+    bankLabelsLayer.style.display = showBankLabels ? '' : 'none';
+  }
+  if (toggleBankLabelsBtn){
+    toggleBankLabelsBtn.textContent = showBankLabels ? 'Sign On' : 'Sign Off';
+    toggleBankLabelsBtn.classList.toggle('is-off', !showBankLabels);
+  }
+  if (showBankLabels && typeof updateBankLabelsScreenPosition === 'function'){
+    updateBankLabelsScreenPosition();
+  }
+}
+
+if (toggleBankLabelsBtn){
+  toggleBankLabelsBtn.addEventListener('click', () => {
+    showBankLabels = !showBankLabels;
+    applyBankLabelsVisibility();
+  });
+  applyBankLabelsVisibility();
+}
+
 function getOrCreateBankLabelEl(bank){
   let el = bankLabelElements.get(bank.id);
   if (!el){
@@ -2256,6 +2284,13 @@ function getOrCreateBankLabelEl(bank){
 }
 
 function updateBankLabelsScreenPosition(){
+    if (!showBankLabels){
+    for (const el of bankLabelElements.values()){
+      el.style.display = 'none';
+    }
+    return;
+  }
+
   const width = window.innerWidth;
   const height = window.innerHeight;
 
