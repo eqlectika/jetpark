@@ -2248,7 +2248,16 @@ function getOrCreateBankLabelEl(bank){
     bankLabelsLayer.appendChild(el);
     bankLabelElements.set(bank.id, el);
   }
-  el.textContent = bank.name;
+  el.textContent = bank.owner;
+  const colorNum = typeof bank.color === 'number'
+    ? bank.color
+    : parseInt(String(bank.color || 'ffffff').replace('#', ''), 16);
+  el.style.color = '#' + (Number.isFinite(colorNum) ? colorNum : 0xffffff).toString(16).padStart(6, '0');
+  return el;
+}
+
+el.textContent = bank.owner;
+
   el.style.color = '#' + bank.color.toString(16).padStart(6, '0');
   return el;
 }
