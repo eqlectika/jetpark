@@ -2332,7 +2332,7 @@ function updateBankLabelsScreenPosition(){
   const orn = group.userData.ornament;
   const ornY = orn ? orn.position.y : topLocalY;
   const ornScale = orn ? orn.scale.y : 0.12;
-  const tipLocalY = ornY + 7.4 * ornScale;
+  const tipLocalY = ornY + 1.2 * ornScale;
   const anchorPos = group.localToWorld(new THREE.Vector3(0, tipLocalY, 0));
   const projected = anchorPos.clone().project(camera);
 
