@@ -2431,41 +2431,45 @@ function createBankAtCenter(){
   const origin = camera.getWorldPosition(new THREE.Vector3());
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
 
-  const playerR = player.position.length();
-  const fromInside = playerR < PLANET_RADIUS;
+  const maxDistance = 16000;
+  const step = 25;
+  let prevDistFromCenter = origin.length() - PLANET_RADIUS;
+  let hitPoint = null;
 
-  let hitR = PLANET_RADIUS;
-  let hitDir = dir.clone();
-  let prevInside = origin.length() < PLANET_RADIUS;
+  for (let d = step; d <= maxDistance; d += step){
+    const currPos = origin.clone().addScaledVector(dir, d);
+    const currDistFromCenter = currPos.length() - PLANET_RADIUS;
 
-  const maxSteps = 200;
-  const step = 20;
-  for (let i = 1; i <= maxSteps; i++){
-    const p = origin.clone().addScaledVector(dir, step * i);
-    const r = p.length();
-    const inside = r < PLANET_RADIUS;
-    if (inside !== prevInside){
-      let a = origin.clone().addScaledVector(dir, step * (i - 1));
-      let b = p;
-      for (let k = 0; k < 20; k++){
-        const m = a.clone().add(b).multiplyScalar(0.5);
-        if ((m.length() < PLANET_RADIUS) === prevInside) a = m;
-        else b = m;
+    if (
+      (prevDistFromCenter >= 0 && currDistFromCenter <= 0) ||
+      (prevDistFromCenter <= 0 && currDistFromCenter >= 0)
+    ){
+      let a = d - step;
+      let b = d;
+      for (let k = 0; k < 24; k++){
+        const mid = (a + b) * 0.5;
+        const midPos = origin.clone().addScaledVector(dir, mid);
+        const midDistFromCenter = midPos.length() - PLANET_RADIUS;
+        if ((prevDistFromCenter >= 0 && midDistFromCenter > 0) || (prevDistFromCenter <= 0 && midDistFromCenter < 0)){
+          a = mid;
+          prevDistFromCenter = midDistFromCenter;
+        } else {
+          b = mid;
+        }
       }
-      const hit = a.clone().add(b).multiplyScalar(0.5);
-      hitR = hit.length();
-      hitDir = hit.clone().normalize();
+      hitPoint = origin.clone().addScaledVector(dir, (a + b) * 0.5);
       break;
     }
-    prevInside = inside;
+
+    prevDistFromCenter = currDistFromCenter;
   }
 
-  const info = sampleTerrainAtDir(hitDir);
-  const surfaceR = fromInside
-    ? Math.min(info.innerSolidR, hitR)
-    : Math.max(info.outerSolidR, hitR);
-  const side = fromInside ? -1 : 1;
-  const surfDir = hitDir.clone();
+  if (!hitPoint) return null;
+
+  const surfDir = hitPoint.clone().normalize();
+  const surfaceR = PLANET_RADIUS;
+  const side = origin.length() < PLANET_RADIUS ? -1 : 1;
+
 
   const archObj = nearestArchForDir(surfDir);
   const archName = archObj.spec.arch;
