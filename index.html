@@ -739,6 +739,46 @@ function queueIncomingHack(attackerName, stolenAmt){
   sess.timer = setTimeout(() => flushIncomingHack(attackerName), HACK_SESSION_IDLE_MS);
 }
 
+const outgoingHackSessions = new Map();
+
+function flushOutgoingHack(targetKey){
+  const sess = outgoingHackSessions.get(targetKey);
+  if (!sess) return;
+  if (sess.timer){
+    clearTimeout(sess.timer);
+    sess.timer = null;
+  }
+  outgoingHackSessions.delete(targetKey);
+
+  const total = Number(sess.amount.toFixed(2));
+  if (total > 0){
+    const label = sess.ticks > 1
+      ? `Auto-hack ${targetKey} (${sess.ticks} ticks)`
+      : `Auto-hack ${targetKey}`;
+    appendExpenseEntry(total, label);
+    saveEconomy();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+    }
+  }
+}
+
+function queueOutgoingHack(targetName, gainedAmt){
+  const actualDelta = recordTokenDelta(gainedAmt, `Auto-hack ${targetName}`, false, true);
+  if (actualDelta <= 0) return;
+
+  let sess = outgoingHackSessions.get(targetName);
+  if (!sess){
+    sess = { amount: 0, ticks: 0, timer: null };
+    outgoingHackSessions.set(targetName, sess);
+  }
+  sess.amount = Number((sess.amount + actualDelta).toFixed(2));
+  sess.ticks += 1;
+
+  if (sess.timer) clearTimeout(sess.timer);
+  sess.timer = setTimeout(() => flushOutgoingHack(targetName), HACK_SESSION_IDLE_MS);
+}
+
 function routeAuthorFee(amount, source){
   const numAmt = Number(amount);
   if (!Number.isFinite(numAmt) || numAmt <= 0) return;
@@ -2003,6 +2043,10 @@ window.addEventListener('pagehide', () => {
   for (const key of Array.from(incomingHackSessions.keys())){
     flushIncomingHack(key);
   }
+  for (const key of Array.from(outgoingHackSessions.keys())){
+    flushOutgoingHack(key);
+  }
+
   applyPeerIdInput(false);
   store.set('peer_id', myPeerId);
   saveEconomy();
@@ -2130,8 +2174,9 @@ function updateAutoHack(nowMs){
   if (peerId){
     const entry = remotePeers.get(peerId);
     if (entry){
+      const targetName = entry.label || peerId;
       lastAutoHackMs = nowMs;
-      recordTokenDelta(1, `Auto-hack ${entry.label || peerId}`, false);
+      queueOutgoingHack(targetName, 1);
       publishMqtt({
         type: 'PEER_HACKED',
         target: entry.label,
