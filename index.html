@@ -310,6 +310,17 @@ canvas#statsChart:active{cursor:grabbing}
   margin-left: 0;
   margin-right: 0;
 }
+.bank-neon-tag{
+  position: fixed;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  font-family: var(--app-font);
+  font-size: 10px;
+  white-space: nowrap;
+  z-index: 6;
+  display: none;
+}
+
 </style>
 </head>
 <body>
@@ -2224,6 +2235,61 @@ function updateAutoHack(nowMs){
    BANKS
    ========================================================= */
 const bankMeshes = new Map();
+const bankLabelElements = new Map();
+const bankLabelsLayer = document.createElement('div');
+bankLabelsLayer.id = 'bankLabelsLayer';
+document.body.appendChild(bankLabelsLayer);
+
+function getOrCreateBankLabelEl(bank){
+  let el = bankLabelElements.get(bank.id);
+  if (!el){
+    el = document.createElement('div');
+    el.className = 'bank-neon-tag';
+    bankLabelsLayer.appendChild(el);
+    bankLabelElements.set(bank.id, el);
+  }
+  el.textContent = bank.name;
+  el.style.color = '#' + bank.color.toString(16).padStart(6, '0');
+  return el;
+}
+
+function updateBankLabelsScreenPosition(){
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+
+  for (const bank of banks){
+    const el = getOrCreateBankLabelEl(bank);
+    const group = bankMeshes.get(bank.id);
+    if (!group){
+      el.style.display = 'none';
+      continue;
+    }
+
+    const dir = new THREE.Vector3(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
+    const normal = dir.clone().multiplyScalar(bank.side);
+    const anchorPos = group.position.clone().addScaledVector(normal, 6);
+    const projected = anchorPos.project(camera);
+
+    if (projected.z < -1 || projected.z > 1){
+      el.style.display = 'none';
+      continue;
+    }
+
+    const x = (projected.x * 0.5 + 0.5) * width;
+    const y = (-projected.y * 0.5 + 0.5) * height;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.display = 'block';
+  }
+
+  for (const [id, el] of bankLabelElements.entries()){
+    if (!banks.some((b) => b.id === id)){
+      el.remove();
+      bankLabelElements.delete(id);
+    }
+  }
+}
+
 const banksGroup = new THREE.Group();
 scene.add(banksGroup);
 
@@ -2405,6 +2471,9 @@ function refreshBankMesh(bank){
     group = buildBankMesh(bank);
     bankMeshes.set(bank.id, group);
   }
+    getOrCreateBankLabelEl(bank);
+  updateBankLabelsScreenPosition();
+
 }
 
 function createBankAtCenter(){
@@ -3298,6 +3367,7 @@ function animate(){
   updateBanksAnimation(elapsedTimeSec);
   updatePlayerShellReflection(nowMs);
   updatePeerLabelsScreenPosition();
+  updateBankLabelsScreenPosition();
 
   for (let i = 0; i < backgroundPlanets.length; i++){
     const planet = backgroundPlanets[i];
