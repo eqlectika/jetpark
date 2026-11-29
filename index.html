@@ -2426,10 +2426,14 @@ function buildBankMesh(bank){
   const body = new THREE.Mesh(geo, bodyMat);
   group.add(body);
 
-  // Edge contours (bright, colored)
-  const edgeMat = new THREE.LineBasicMaterial({ color: bank.color });
+  // Edge contours (bright, vivid)
+  const edgeMat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(bank.color).multiplyScalar(1.8),
+    toneMapped: false
+  });
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
   group.add(edges);
+
 
   // Apply shape based on mode
   applyBankShape(group, bank);
@@ -3353,7 +3357,7 @@ function applyWireframeMode(){
     });
   });
   scene.traverse(obj => {
-    if (obj.isLineSegments) obj.visible = false;
+    if (obj.isLineSegments) obj.visible = true;
   });
 }
 
