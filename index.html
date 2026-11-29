@@ -2248,7 +2248,7 @@ function getOrCreateBankLabelEl(bank){
     bankLabelsLayer.appendChild(el);
     bankLabelElements.set(bank.id, el);
   }
-  el.textContent = bank.name;
+  el.textContent = bank.owner;
   el.style.color = '#' + bank.color.toString(16).padStart(6, '0');
   return el;
 }
