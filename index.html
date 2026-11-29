@@ -517,7 +517,7 @@ const WATER_INNER_OFFSET = 90;
 const WATER_THRUST_FACTOR = 0.55;
 const WATER_GRAVITY_FACTOR = 0.6;
 const WATER_DAMPING_MOVE = 0.945;
-const RING_COOLDOWN_MS = 5 * 60 * 1000; 
+
 const RING_ACTIVE_OPACITY = 0.9;
 const RING_FADED_OPACITY = 0.14;
 
@@ -1536,6 +1536,25 @@ centerSpecs.forEach((spec) => {
    ========================================================= */
 const routeRings = [];
 const savedRingCooldowns = store.get('ring_cooldowns', {});
+const mintedRingIds = new Set(
+  (Array.isArray(store.get('minted_rings', [])) ? store.get('minted_rings', []) : [])
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && n >= 0)
+);
+
+function saveMintedRings(){
+  store.set('minted_rings', Array.from(mintedRingIds));
+}
+
+function markRingMintedForever(idx, ring){
+  mintedRingIds.add(idx);
+  ring.cooldownUntil = Number.POSITIVE_INFINITY;
+  ring.needsFadeUpdate = false;
+  ring.mat.opacity = RING_FADED_OPACITY;
+  saveMintedRings();
+  recordTokenDelta(2, 'Route ring', false);
+}
+
 const ringGeo = new THREE.SphereGeometry(15, 16, 12);
 
 const ringBands = [
@@ -1581,6 +1600,12 @@ ringBands.forEach((band) => {
 
 const nowInitMs = Date.now();
 routeRings.forEach((ring, idx) => {
+  if (mintedRingIds.has(idx)){
+    ring.cooldownUntil = Number.POSITIVE_INFINITY;
+    ring.mat.opacity = RING_FADED_OPACITY;
+    ring.needsFadeUpdate = false;
+    return;
+  }
   const until = Number(savedRingCooldowns[idx] || 0);
   if (until > nowInitMs){
     ring.cooldownUntil = until;
@@ -1588,6 +1613,7 @@ routeRings.forEach((ring, idx) => {
     ring.needsFadeUpdate = true;
   }
 });
+
 
 function updateRouteRingsFade(nowMs){
   for (const ring of routeRings){
@@ -2211,17 +2237,14 @@ function findRingInCone(maxRange = 450, minCosAngle = 0.88, nowMs = Date.now()){
 
 function triggerRingCaptureByIndex(idx, nowMs = Date.now()){
   if (idx < 0 || idx >= routeRings.length) return false;
+  if (mintedRingIds.has(idx)) return false;
   const ring = routeRings[idx];
   if (nowMs < ring.cooldownUntil) return false;
 
-  ring.cooldownUntil = nowMs + RING_COOLDOWN_MS;
-  ring.mat.opacity = RING_FADED_OPACITY;
-  ring.needsFadeUpdate = true;
-  savedRingCooldowns[idx] = ring.cooldownUntil;
-  store.set('ring_cooldowns', savedRingCooldowns);
-  recordTokenDelta(2, 'Route ring', false);
+  markRingMintedForever(idx, ring);
   return true;
 }
+
 
 /* =========================================================
    AUTO-HACK
@@ -3466,21 +3489,14 @@ function animate(){
     item.obj.rotation.z += item.speed;
   }
 
-  let cooldownsChanged = false;
-  for (let i = 0; i < routeRings.length; i++){
-    const ring = routeRings[i];
-    if (nowMs >= ring.cooldownUntil && player.position.distanceToSquared(ring.mesh.position) < 17 * 17){
-      ring.cooldownUntil = nowMs + RING_COOLDOWN_MS;
-      ring.mat.opacity = RING_FADED_OPACITY;
-      ring.needsFadeUpdate = true;
-      savedRingCooldowns[i] = ring.cooldownUntil;
-      cooldownsChanged = true;
-      recordTokenDelta(2, 'Route ring', false);
-    }
+for (let i = 0; i < routeRings.length; i++){
+  if (mintedRingIds.has(i)) continue;
+  const ring = routeRings[i];
+  if (nowMs >= ring.cooldownUntil && player.position.distanceToSquared(ring.mesh.position) < 17 * 17){
+    markRingMintedForever(i, ring);
   }
-  if (cooldownsChanged){
-    store.set('ring_cooldowns', savedRingCooldowns);
-  }
+}
+
 
   updateRouteRingsFade(nowMs);
   updateAutoHack(nowMs);
