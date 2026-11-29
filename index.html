@@ -2170,23 +2170,30 @@ let lastAutoHackMs = 0;
 function updateAutoHack(nowMs){
   if (nowMs - lastAutoHackMs < AUTO_HACK_INTERVAL) return;
 
-  const peerId = findPeerInCone(AUTO_PEER_RANGE, AUTO_PEER_COS);
-  if (peerId){
-    const entry = remotePeers.get(peerId);
-    if (entry){
-      const targetName = entry.label || peerId;
-      lastAutoHackMs = nowMs;
-      queueOutgoingHack(targetName, 1);
-      publishMqtt({
-        type: 'PEER_HACKED',
-        target: entry.label,
-        targetSid: peerId,
-        attacker: myPeerId,
-        amount: 1
-      });
+  if (tokens >= 1){
+    const peerId = findPeerInCone(AUTO_PEER_RANGE, AUTO_PEER_COS);
+    if (peerId){
+      const entry = remotePeers.get(peerId);
+      if (entry){
+        const targetName = entry.label || peerId;
+        lastAutoHackMs = nowMs;
+        if (typeof queueOutgoingHack === 'function'){
+          queueOutgoingHack(targetName, 1);
+        } else {
+          recordTokenDelta(1, `Auto-hack ${targetName}`, false);
+        }
+        publishMqtt({
+          type: 'PEER_HACKED',
+          target: entry.label,
+          targetSid: peerId,
+          attacker: myPeerId,
+          amount: 1
+        });
+      }
+      return;
     }
-    return;
   }
+
 
   const ringIdx = findRingInCone(AUTO_RING_RANGE, AUTO_RING_COS, nowMs);
   if (ringIdx !== -1){
