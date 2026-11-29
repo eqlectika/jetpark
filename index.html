@@ -504,7 +504,7 @@ document.addEventListener('touchend', (e) => {
 }, { passive: false });
 
 const AUTHOR_ID = 'eugenebox';
-const INITIAL_CAPITAL = 100;
+const INITIAL_CAPITAL = 2;
 const FLY_SPEED = 0.034;
 const TURN_SPEED = 0.00021;
 const TOUCH_TURN_SPEED = 0.0002;
@@ -581,7 +581,7 @@ store.set('peer_id', myPeerId);
 const clientId = 'oip_' + Math.random().toString(16).slice(2, 10);
 
 if (!store.get('initialized', false)){
-  store.set('tokens', INITIAL_CAPITAL);
+  store.set('tokens', 2);
   store.set('initialized', true);
 }
 
