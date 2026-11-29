@@ -1958,12 +1958,13 @@ function connectMqttBroker(){
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
-          } else if (data.type === 'PEER_HACKED' && (data.targetSid === clientId || data.target === myPeerId)){
-        if (msgAge > 8000) return;
-        const stolen = Math.min(tokens, Number(data.amount || 1));
-        if (stolen > 0){
-          queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
-        }
+    } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
+      if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
+      const stolen = Math.min(tokens, Number(data.amount || 1));
+      if (stolen > 0){
+        queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
+      }
+
       } else if (data.type === 'AUTHOR_SHARE' && data.to === myPeerId){
         const shareAmt = Number(data.amount || 0);
         if (shareAmt > 0){
@@ -2639,12 +2640,13 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 function updateBanksAnimation(nowSec){
+  camera.getWorldPosition(_tmpVec3);
   for (const group of bankMeshes.values()){
     const sprite = group.userData.labelSprite;
     if (sprite){
-      const camDir = camera.position.clone().sub(group.position);
-      const angle = Math.atan2(camDir.x, camDir.z);
-      sprite.material.rotation = angle;
+      const dx = _tmpVec3.x - group.position.x;
+      const dz = _tmpVec3.z - group.position.z;
+      sprite.material.rotation = Math.atan2(dx, dz);
     }
     const orn = group.userData.ornament;
     if (orn){
@@ -2905,17 +2907,27 @@ maxTransferBtn.addEventListener('click', () => {
   transferAmountInput.value = Math.max(0, Number(tokens.toFixed(2)));
 });
 
-document.getElementById('sendTokensBtn').addEventListener('click', () => {
+const sendTokensBtnEl = document.getElementById('sendTokensBtn');
+sendTokensBtnEl.addEventListener('click', () => {
+  if (sendTokensBtnEl.disabled) return;
   const to = (document.getElementById('recipientCustom').value.trim() || recipientSelect.value || '').trim();
   const amt = parseFloat(transferAmountInput.value);
   if (!to || to === myPeerId || isNaN(amt) || amt <= 0 || tokens < amt) return;
-  const fee = Number((amt * 0.01).toFixed(2));
-  const net = Number((amt - fee).toFixed(2));
-  recordTokenDelta(-amt, `Transfer to ${to}`, true);
-  if (fee > 0) routeAuthorFee(fee, 'transfer');
-  publishMqtt({ type: 'TRANSFER', to, amount: net }, { queueWhenAlone: true });
-  drawChart();
-  renderExpenseHistory();
+
+  sendTokensBtnEl.disabled = true;
+  try{
+    const fee = Number((amt * 0.01).toFixed(2));
+    const net = Number((amt - fee).toFixed(2));
+    const actualSpent = Math.abs(recordTokenDelta(-amt, `Transfer to ${to}`, true));
+    if (actualSpent > 0){
+      if (fee > 0) routeAuthorFee(fee, 'transfer');
+      publishMqtt({ type: 'TRANSFER', to, amount: net }, { queueWhenAlone: true });
+      drawChart();
+      renderExpenseHistory();
+    }
+  } finally {
+    setTimeout(() => { sendTokensBtnEl.disabled = false; }, 250);
+  }
 });
 
 /* ---- BANKS TABLE ---- */
