@@ -424,20 +424,21 @@ canvas#statsChart:active{cursor:grabbing}
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <strong style="font-size:13px">Transaction History</strong>
-      <div style="display:flex;gap:6px">
-        <button class="act-btn secondary" id="selectAllHistBtn">Select All</button>
-        <button class="act-btn danger" id="deleteSelectedHistBtn" disabled>Delete Selected</button>
-      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      <button class="act-btn secondary" id="selectAllHistBtn">Select All</button>
+      <button class="act-btn danger" id="deleteSelectedHistBtn" disabled>Delete Selected</button>
     </div>
     <div class="hist-list" id="expenseHistoryList"></div>
 
+
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
     <strong style="font-size:13px">Banks</strong>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button class="act-btn secondary" type="button" id="selectAllBanksBtn">Select All</button>
-      <button class="act-btn danger" type="button" id="withdrawSelectedBanksBtn" disabled>Withdrawal</button>
-      <button class="act-btn secondary" type="button" id="sortBanksBtn">Sort</button>
-    </div>
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+    <button class="act-btn secondary" type="button" id="sortBanksBtn">Sort: Order</button>
+    <button class="act-btn secondary" type="button" id="selectAllBanksBtn">Select All</button>
+    <button class="act-btn danger" type="button" id="withdrawSelectedBanksBtn" disabled>Withdrawal Selected</button>
   </div>
   <div class="hist-list" id="banksList"></div>
 
