@@ -2496,6 +2496,9 @@ function createBankAtCenter(){
   banks.unshift(bank);
   saveBanks();
   refreshBankMesh(bank);
+  const spentOnCreate = Math.abs(recordTokenDelta(-1, `Create ${displayName}`, true));
+  if (spentOnCreate <= 0) return null;
+
   routeAuthorFee(BANK_AUTHOR_FEE, 'bank_build');
   return bank;
 }
@@ -2547,7 +2550,7 @@ function startBankBuilding(){
   buildingBank = created;
   buildSession = { bank: created, spent: 0, ticks: 0 };
   attackBtn.classList.add('active');
-  if (buildingBank.tokens < 1) growBank(buildingBank);
+  growBank(buildingBank); 
   bankTickTimer = setInterval(() => {
     if (!buildingBank) return;
     if (tokens < 1){
