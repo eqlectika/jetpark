@@ -957,9 +957,18 @@ let envRenderTarget = pmremGenerator.fromScene(envScene, 0.02);
 scene.environment = envRenderTarget.texture;
 let lastEnvUpdateMs = 0;
 
+const lastEnvPlayerPos = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
+const ENV_MOVE_THRESHOLD_SQ = 25 * 25;
+const ENV_MIN_INTERVAL_MS = 1000;
+
 function updatePlayerShellReflection(nowMs){
-  if (nowMs - lastEnvUpdateMs < 350) return;
+  const movedDistSq = player.position.distanceToSquared(lastEnvPlayerPos);
+  const elapsedMs = nowMs - lastEnvUpdateMs;
+  if (movedDistSq < ENV_MOVE_THRESHOLD_SQ && elapsedMs < ENV_MIN_INTERVAL_MS) return;
+  if (movedDistSq < 1.0 && elapsedMs < 5000) return;
   lastEnvUpdateMs = nowMs;
+  lastEnvPlayerPos.copy(player.position);
+
   const pLen = player.position.length();
   if (pLen > 0.001){
     _tmpVec1.copy(player.position).divideScalar(pLen);
