@@ -1958,12 +1958,29 @@ function connectMqttBroker(){
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
-    } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
+       } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
       if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
-      const stolen = Math.min(tokens, Number(data.amount || 1));
+      const requested = Math.max(0, Number(data.amount || 1));
+      const stolen = Math.min(tokens, requested);
       if (stolen > 0){
         queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
       }
+      if (data.sid){
+        publishMqtt({
+          type: 'PEER_HACK_RESULT',
+          reqId: data.reqId || null,
+          attackerSid: data.sid,
+          target: myPeerId,
+          amount: stolen
+        });
+      }
+    } else if (data.type === 'PEER_HACK_RESULT' && data.attackerSid === clientId){
+      if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
+      const gained = Math.max(0, Number(data.amount || 0));
+      if (gained > 0){
+        queueOutgoingHack(data.target || data.sender || 'peer', gained);
+      }
+
 
       } else if (data.type === 'AUTHOR_SHARE' && data.to === myPeerId){
         const shareAmt = Number(data.amount || 0);
@@ -2185,15 +2202,10 @@ function updateAutoHack(nowMs){
     if (peerId){
       const entry = remotePeers.get(peerId);
       if (entry){
-        const targetName = entry.label || peerId;
         lastAutoHackMs = nowMs;
-        if (typeof queueOutgoingHack === 'function'){
-          queueOutgoingHack(targetName, 1);
-        } else {
-          recordTokenDelta(1, `Auto-hack ${targetName}`, false);
-        }
         publishMqtt({
           type: 'PEER_HACKED',
+          reqId: createMsgId(),
           target: entry.label,
           targetSid: peerId,
           attacker: myPeerId,
@@ -2203,6 +2215,7 @@ function updateAutoHack(nowMs){
       return;
     }
   }
+
 
 
   const ringIdx = findRingInCone(AUTO_RING_RANGE, AUTO_RING_COS, nowMs);
