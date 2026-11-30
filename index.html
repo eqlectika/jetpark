@@ -1903,9 +1903,44 @@ function publishBanksSync(force = false){
   });
 }
 
-function mergeRemoteBanks(remoteList){
-  if (!Array.isArray(remoteList) || !remoteList.length) return;
+function mergeRemoteBanks(remoteList, senderName = null){
+  if (!Array.isArray(remoteList)) return;
   let changed = false;
+
+  if (senderName && senderName !== myPeerId){
+    const activeIdsFromSender = new Set(
+      remoteList
+        .filter(rb => rb && typeof rb.id === 'string' && (rb.owner || senderName) === senderName)
+        .map(rb => rb.id)
+    );
+    const staleIds = banks
+      .filter(b => b.owner === senderName && !activeIdsFromSender.has(b.id))
+      .map(b => b.id);
+
+    if (staleIds.length){
+      const staleSet = new Set(staleIds);
+      for (const id of staleIds){
+        const mesh = bankMeshes.get(id);
+        if (mesh){
+          disposeBankMesh(mesh);
+          banksGroup.remove(mesh);
+          bankMeshes.delete(id);
+        }
+        const labelEl = bankLabelElements.get(id);
+        if (labelEl){
+          labelEl.remove();
+          bankLabelElements.delete(id);
+        }
+        if (targetedCenterBank && targetedCenterBank.id === id){
+          targetedCenterBank = null;
+        }
+      }
+      banks = banks.filter(b => !staleSet.has(b.id));
+      changed = true;
+    }
+  }
+
+  if (!remoteList.length && !changed) return;
   for (const rb of remoteList){
     if (!rb || typeof rb.id !== 'string' || !Array.isArray(rb.dir) || rb.dir.length !== 3) continue;
     if (rb.owner === myPeerId) continue;
@@ -2137,8 +2172,31 @@ function connectMqttBroker(){
         publishCurrentState(true);
         publishBanksSync(true);
         flushMqttOutbox();
+} else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
+        const idx = banks.findIndex(b => b.id === data.bankId);
+        if (idx !== -1){
+          const mesh = bankMeshes.get(data.bankId);
+          if (mesh){
+            disposeBankMesh(mesh);
+            banksGroup.remove(mesh);
+            bankMeshes.delete(data.bankId);
+          }
+          const labelEl = bankLabelElements.get(data.bankId);
+          if (labelEl){
+            labelEl.remove();
+            bankLabelElements.delete(data.bankId);
+          }
+          if (targetedCenterBank && targetedCenterBank.id === data.bankId){
+            targetedCenterBank = null;
+          }
+          banks.splice(idx, 1);
+          saveBanks();
+          if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+            renderBanksTable();
+          }
+        }
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
-        mergeRemoteBanks(data.banks);
+        mergeRemoteBanks(data.banks, data.sender);
         } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
         if (removeBankById(data.bankId, false)){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
@@ -2239,9 +2297,27 @@ chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.prevent
 function applyPeerIdInput(showSavedFlash = false){
   const v = peerIdInput.value.trim();
   if (/^[A-Za-z0-9_\-]{3,12}$/.test(v)){
+    const oldPeerId = myPeerId;
     myPeerId = v;
     peerIdInput.value = myPeerId;
     store.set('peer_id', myPeerId);
+    if (oldPeerId && oldPeerId !== myPeerId){
+      let reassigned = false;
+      for (const bank of banks){
+        if (bank.owner === oldPeerId){
+          bank.owner = myPeerId;
+          reassigned = true;
+          refreshBankMesh(bank);
+        }
+      }
+      if (reassigned){
+        saveBanks();
+        publishBanksSync(true);
+        if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+          renderBanksTable();
+        }
+      }
+    }
     publishCurrentState(true);
     if (showSavedFlash){
       peerIdInput.classList.add('saved');
@@ -3698,7 +3774,7 @@ selectAllBanksBtn.addEventListener('click', () => {
 withdrawSelectedBanksBtn.addEventListener('click', () => {
   if (!selectedBankIds.size) return;
 
-  const playerOutside = isPlayerOutsideBoundary(player.position);
+const playerOutside = isPlayerOutsideBoundary(player.position);
   let totalWithdrawn = 0;
   const toRemove = [];
   const archDecrements = {};
@@ -3738,8 +3814,12 @@ withdrawSelectedBanksBtn.addEventListener('click', () => {
     }
   }
 
-  selectedBankIds.clear();
+selectedBankIds.clear();
   saveBanks();
+  for (const id of toRemove){
+    publishMqtt({ type: 'BANK_REMOVED', bankId: id }, { queueWhenAlone: true });
+  }
+  publishBanksSync(true);
   renderBanksTable();
 });
 
