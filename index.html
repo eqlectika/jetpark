@@ -74,24 +74,25 @@ canvas{
   touch-action:none;
 }
 #reticleModeTag{
-  position:absolute;
-  left:50%;
-  bottom:calc(100% + 2px);
-  transform:translateX(-50%);
-  padding:1px 6px;
-  border-radius:4px;
-  font-size:10px;
+  position:fixed;
+  z-index:46;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:9px;
   font-weight:700;
-  letter-spacing:.5px;
-  line-height:1.25;
+  letter-spacing:.4px;
+  line-height:1;
   text-transform:uppercase;
-  color:#7dd3fc;
-  background:rgba(10,14,26,.78);
-  border:1px solid rgba(56,189,248,.55);
+  color:currentColor;
+  background:none;
+  border:none;
+  padding:0;
   white-space:nowrap;
   pointer-events:none;
   user-select:none;
 }
+
 #attackBtn{
   width:56px;height:56px;
   background:transparent;border:none;
@@ -416,11 +417,7 @@ canvas#statsChart:active{cursor:grabbing}
   <div id="reticleModeTag" aria-hidden="true">SKY</div>
   <div id="attackBtn" title="Drag to move. Long-press to build. Tap to switch mode.">
     <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-      <line x1="18" y1="3" x2="18" y2="13" stroke="currentColor" stroke-width="2"/>
-      <line x1="18" y1="23" x2="18" y2="33" stroke="currentColor" stroke-width="2"/>
-      <line x1="3" y1="18" x2="13" y2="18" stroke="currentColor" stroke-width="2"/>
-      <line x1="23" y1="18" x2="33" y2="18" stroke="currentColor" stroke-width="2"/>
-      <circle cx="18" cy="18" r="2.2" fill="currentColor"/>
+      <circle cx="18" cy="18" r="11" stroke="currentColor" stroke-width="2"/>
     </svg>
   </div>
 </div>
@@ -2542,6 +2539,12 @@ if (!['sky', 'flat', 'cube'].includes(buildMode)) buildMode = 'sky';
 
 function updateReticleModeTag(){
   reticleModeTag.textContent = buildMode.toUpperCase();
+    const r = attackBtn.getBoundingClientRect();
+  reticleModeTag.style.left = r.left + 'px';
+  reticleModeTag.style.top = r.top + 'px';
+  reticleModeTag.style.width = r.width + 'px';
+  reticleModeTag.style.height = r.height + 'px';
+
   buildMenu.querySelectorAll('.build-menu-item').forEach(btn => {
     btn.classList.toggle('current', btn.dataset.mode === buildMode);
   });
