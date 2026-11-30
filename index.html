@@ -505,6 +505,9 @@ canvas#statsChart:active{cursor:grabbing}
     <p><strong>Auto-Hack:</strong> Rings and nearby players inside your aim cone are collected automatically when in range.</p>
     <p><strong>Build Banks:</strong> Drag the crosshair to reposition. Long-press it to build a bank at screen center (1 token per tick, 1 token fee to author on creation). Tap it to switch mode: Sky / Flat / Cube.</p>
     <p><strong>Free Flight &amp; Gravity:</strong> Fly in any direction indefinitely. Gravity is zero at the planet center and zero at the matching outer height.</p>
+    <div style="margin-top:12px">
+      <button id="resetToDefaultBtn" class="act-btn danger" type="button">Reset to Default</button>
+    </div>
     <div class="help-footer-logo">
       <a href="./match.html" target="_blank" rel="noopener noreferrer" title="Telegram">
         <img src="fleurdelis.png" alt="Fleur-de-lis">
@@ -4138,6 +4141,61 @@ animate();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+function removeAllBankMeshes(){
+  for (const [id, mesh] of bankMeshes.entries()){
+    disposeBankMesh(mesh);
+    banksGroup.remove(mesh);
+  }
+  bankMeshes.clear();
+
+  for (const el of bankLabelElements.values()){
+    el.remove();
+  }
+  bankLabelElements.clear();
+}
+
+const resetToDefaultBtn = document.getElementById('resetToDefaultBtn');
+if (resetToDefaultBtn){
+  resetToDefaultBtn.addEventListener('click', () => {
+    try{ localStorage.clear(); }catch{}
+    try{ sessionStorage.clear(); }catch{}
+    window.name = '';
+
+    banks.length = 0;
+    bankArchCounters = {};
+    mqttOutbox = [];
+    expenseHistory = [];
+    selectedExpenseIds.clear();
+    selectedBankIds.clear();
+    burnedLeaderboard = {};
+    mintedRingIds.clear();
+
+    removeAllBankMeshes();
+
+    tokens = INITIAL_CAPITAL;
+    const nowBucket = Math.floor(Date.now() / CANDLE_INTERVAL_MS) * CANDLE_INTERVAL_MS;
+    tokenSeries = [{ t: nowBucket, o: tokens, h: tokens, l: tokens, c: tokens }];
+
+    store.set('tokens', tokens);
+    store.set('initialized', true);
+    store.set('peer_id', myPeerId);
+    store.set('token_series', tokenSeries);
+    store.set('expense_history', []);
+    store.set('banks', []);
+    store.set('bank_arch_counters', {});
+    store.set('mqtt_outbox', []);
+    store.set('burned_leaderboard', {});
+    store.set('minted_rings', []);
+
+    tokenBalanceEl.textContent = Number.isInteger(tokens) ? tokens : tokens.toFixed(1);
+    renderExpenseHistory();
+    renderBanksTable();
+    drawChart();
+    renderTopMvpList();
+    helpModal.classList.remove('show');
+    location.reload();
   });
 }
 </script>
