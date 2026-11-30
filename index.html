@@ -345,6 +345,55 @@ canvas#statsChart:active{cursor:grabbing}
   opacity: 0.65;
 }
 
+.mvp-list{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  background:#070a14;
+  border:1px solid #1e293b;
+  border-radius:8px;
+  padding:8px;
+  max-height:65dvh;
+  overflow-y:auto;
+}
+.mvp-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:8px 10px;
+  border-bottom:1px solid #131c31;
+  font-size:13px;
+}
+.mvp-row:last-child{
+  border-bottom:none;
+}
+.mvp-left{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+}
+.mvp-rank{
+  font-weight:700;
+  color:#38bdf8;
+  min-width:28px;
+}
+.mvp-name{
+  font-weight:600;
+  color:#f1f5f9;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.mvp-name.is-me{
+  color:#4ade80;
+}
+.mvp-burned{
+  font-weight:700;
+  color:#fbbf24;
+  white-space:nowrap;
+}
 
 </style>
 </head>
@@ -356,7 +405,9 @@ canvas#statsChart:active{cursor:grabbing}
   <span id="presenceBadge" class="presence-badge alone">Alone</span>
   <button id="helpBtn" class="top-btn">Help</button>
   <button id="toggleBankLabelsBtn" type="button">Sign</button>
+  <button id="topMvpBtn" class="top-btn" type="button">Top</button>
 </div>
+
 
 <div class="top-right-hud">
   <input id="peerIdInput" type="text" maxlength="12" spellcheck="false" autocomplete="off" placeholder="Peer-XXXX">
@@ -415,12 +466,15 @@ canvas#statsChart:active{cursor:grabbing}
 
     <span class="section-label">Token Transfer</span>
     <div class="transfer-row">
-      <select id="recipientSelect" title="To Peer"></select>
+      <select id="recipientSelect" title="To Peer">
+        <option value="__BURN__">Burn</option>
+      </select>
       <input id="recipientCustom" type="text" placeholder="To Peer-XXXX" style="width:130px">
       <input id="transferAmount" type="number" min="1" step="any" value="5" style="width:84px">
       <button class="act-btn secondary" type="button" id="maxTransferBtn">Max</button>
       <button class="act-btn" type="button" id="sendTokensBtn">Send</button>
     </div>
+
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <strong style="font-size:13px">Transaction History</strong>
@@ -467,6 +521,20 @@ canvas#statsChart:active{cursor:grabbing}
         <img src="fleurdelis.png" alt="Fleur-de-lis">
       </a>
     </div>
+  </div>
+</div>
+<div class="modal-overlay" id="topMvpModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>Top особо ценных игроков</h2>
+      <button class="close-modal" id="closeTopMvpBtn" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="mvp-list" id="topMvpList"></div>
   </div>
 </div>
 
@@ -639,9 +707,86 @@ let selectedExpenseIds = new Set();
 let selectedTimeframe = store.get('chart_timeframe', 'day');
 if (!['day', 'week', 'month', 'all'].includes(selectedTimeframe)) selectedTimeframe = 'day';
 
+const BURN_OPTION_VALUE = '__BURN__';
+
 let banks = Array.isArray(store.get('banks', null)) ? store.get('banks', []) : [];
 let bankArchCounters = store.get('bank_arch_counters', {}) || {};
 let mqttOutbox = Array.isArray(store.get('mqtt_outbox', null)) ? store.get('mqtt_outbox', []) : [];
+
+function normalizeBurnedLeaderboard(raw){
+  const map = new Map();
+  if (raw && typeof raw === 'object'){
+    for (const [playerName, val] of Object.entries(raw)){
+      const name = String(playerName || '').trim();
+      const num = Number(val);
+      if (name && Number.isFinite(num) && num > 0){
+        map.set(name, Number(num.toFixed(2)));
+      }
+    }
+  }
+  return Object.fromEntries(map.entries());
+}
+
+let burnedLeaderboard = normalizeBurnedLeaderboard(store.get('burned_leaderboard', {}));
+
+function saveBurnedLeaderboard(){
+  burnedLeaderboard = normalizeBurnedLeaderboard(burnedLeaderboard);
+  store.set('burned_leaderboard', burnedLeaderboard);
+}
+
+function addBurnedTokensToLeaderboard(playerName, addedAmount, explicitTotal = null){
+  const cleanName = String(playerName || '').trim();
+  const addNum = Number(addedAmount);
+  if (!cleanName) return;
+
+  const prevTotal = Number(burnedLeaderboard[cleanName] || 0);
+  let nextTotal = prevTotal;
+
+  if (Number.isFinite(addNum) && addNum > 0){
+    nextTotal = Number((prevTotal + addNum).toFixed(2));
+  }
+  if (explicitTotal !== null && Number.isFinite(Number(explicitTotal))){
+    nextTotal = Math.max(nextTotal, Number(Number(explicitTotal).toFixed(2)));
+  }
+
+  if (nextTotal > 0){
+    burnedLeaderboard[cleanName] = nextTotal;
+    saveBurnedLeaderboard();
+    if (typeof renderTopMvpList === 'function'){
+      renderTopMvpList();
+    }
+  }
+}
+
+function getSortedBurnedLeaderboard(){
+  return Object.entries(burnedLeaderboard)
+    .map(([name, burned]) => ({ name, burned: Number(burned || 0) }))
+    .filter(item => item.burned > 0)
+    .sort((a, b) => b.burned - a.burned || a.name.localeCompare(b.name));
+}
+
+function executeTokenBurn(rawAmount){
+  const amt = Number(rawAmount);
+  if (!Number.isFinite(amt) || amt <= 0 || tokens < amt) return false;
+
+  const actualSpent = Math.abs(recordTokenDelta(-amt, 'Burn tokens', true));
+  if (actualSpent <= 0) return false;
+
+  addBurnedTokensToLeaderboard(myPeerId, actualSpent);
+  const currentBurnedTotal = Number(burnedLeaderboard[myPeerId] || actualSpent);
+
+  publishMqtt({
+    type: 'BURN_EVENT',
+    burner: myPeerId,
+    amount: actualSpent,
+    totalBurned: currentBurnedTotal
+  }, { queueWhenAlone: true });
+
+  drawChart();
+  renderExpenseHistory();
+  return true;
+}
+
 
 function saveMqttOutbox(){
   store.set('mqtt_outbox', mqttOutbox.slice(-60));
@@ -664,8 +809,10 @@ function saveEconomy(){
   store.set('tokens', tokens);
   store.set('token_series', tokenSeries.slice(-300));
   store.set('expense_history', expenseHistory);
+  saveBurnedLeaderboard();
   saveBanks();
 }
+
 
 function saveBanks(){
   store.set('banks', banks);
@@ -2043,12 +2190,20 @@ function connectMqttBroker(){
       }
 
 
+          } else if (data.type === 'BURN_EVENT'){
+        const burnerName = String(data.burner || data.sender || '').trim();
+        const burnedAmt = Number(data.amount || 0);
+        const totalBurned = data.totalBurned !== undefined ? Number(data.totalBurned) : null;
+        if (burnerName && ((Number.isFinite(burnedAmt) && burnedAmt > 0) || (totalBurned !== null && Number.isFinite(totalBurned) && totalBurned > 0))){
+          addBurnedTokensToLeaderboard(burnerName, burnedAmt, totalBurned);
+        }
       } else if (data.type === 'AUTHOR_SHARE' && data.to === myPeerId){
         const shareAmt = Number(data.amount || 0);
         if (shareAmt > 0){
           recordTokenDelta(shareAmt, `Transfer fee from ${data.from || data.sender || 'peer'}`, false);
         }
       }
+
     });
   }catch{}
 }
@@ -3074,15 +3229,35 @@ maxTransferBtn.addEventListener('click', () => {
   transferAmountInput.value = Math.max(0, Number(tokens.toFixed(2)));
 });
 
+const recipientCustomInput = document.getElementById('recipientCustom');
 const sendTokensBtnEl = document.getElementById('sendTokensBtn');
+
+function syncTransferActionButton(){
+  const isBurnSelected = recipientSelect.value === BURN_OPTION_VALUE && !recipientCustomInput.value.trim();
+  sendTokensBtnEl.textContent = isBurnSelected ? 'Burn' : 'Send';
+  sendTokensBtnEl.classList.toggle('danger', isBurnSelected);
+}
+
+recipientSelect.addEventListener('change', syncTransferActionButton);
+recipientCustomInput.addEventListener('input', syncTransferActionButton);
+
 sendTokensBtnEl.addEventListener('click', () => {
   if (sendTokensBtnEl.disabled) return;
-  const to = (document.getElementById('recipientCustom').value.trim() || recipientSelect.value || '').trim();
+  const customTo = recipientCustomInput.value.trim();
+  const selectedVal = recipientSelect.value;
   const amt = parseFloat(transferAmountInput.value);
-  if (!to || to === myPeerId || isNaN(amt) || amt <= 0 || tokens < amt) return;
+  if (isNaN(amt) || amt <= 0 || tokens < amt) return;
 
   sendTokensBtnEl.disabled = true;
   try{
+    if (!customTo && selectedVal === BURN_OPTION_VALUE){
+      executeTokenBurn(amt);
+      return;
+    }
+
+    const to = (customTo || selectedVal || '').trim();
+    if (!to || to === myPeerId) return;
+
     const fee = Number((amt * 0.01).toFixed(2));
     const net = Number((amt - fee).toFixed(2));
     const actualSpent = Math.abs(recordTokenDelta(-amt, `Transfer to ${to}`, true));
@@ -3096,6 +3271,7 @@ sendTokensBtnEl.addEventListener('click', () => {
     setTimeout(() => { sendTokensBtnEl.disabled = false; }, 250);
   }
 });
+
 
 /* ---- BANKS TABLE ---- */
 const banksListEl = document.getElementById('banksList');
@@ -3277,28 +3453,82 @@ withdrawSelectedBanksBtn.addEventListener('click', () => {
 function refreshRecipientSelect(){
   const prevVal = recipientSelect.value;
   recipientSelect.innerHTML = '';
+
+  const burnOpt = document.createElement('option');
+  burnOpt.value = BURN_OPTION_VALUE;
+  burnOpt.textContent = 'Burn';
+  recipientSelect.appendChild(burnOpt);
+
   const peerNames = Array.from(new Set(
     Array.from(remotePeers.values())
       .map(e => e.label)
       .filter(name => name && name !== myPeerId)
   ));
-  if (!peerNames.length){
+
+  peerNames.forEach(name => {
     const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = 'No online peers';
+    opt.value = name;
+    opt.textContent = name;
     recipientSelect.appendChild(opt);
+  });
+
+  if (prevVal === BURN_OPTION_VALUE || peerNames.includes(prevVal)){
+    recipientSelect.value = prevVal;
   } else {
-    peerNames.forEach(name => {
-      const opt = document.createElement('option');
-      opt.value = name;
-      opt.textContent = name;
-      recipientSelect.appendChild(opt);
-    });
-    if (prevVal && peerNames.includes(prevVal)){
-      recipientSelect.value = prevVal;
-    }
+    recipientSelect.value = BURN_OPTION_VALUE;
   }
+  syncTransferActionButton();
 }
+
+const topMvpModal = document.getElementById('topMvpModal');
+const topMvpListEl = document.getElementById('topMvpList');
+
+function renderTopMvpList(){
+  if (!topMvpListEl) return;
+  topMvpListEl.innerHTML = '';
+  const ranked = getSortedBurnedLeaderboard();
+
+  if (!ranked.length){
+    topMvpListEl.innerHTML = '<div style="padding:10px;color:#64748b;font-size:12px">Пока никто не сжигал токены</div>';
+    return;
+  }
+
+  ranked.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = 'mvp-row';
+
+    const left = document.createElement('div');
+    left.className = 'mvp-left';
+
+    const rankEl = document.createElement('span');
+    rankEl.className = 'mvp-rank';
+    rankEl.textContent = `#${idx + 1}`;
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'mvp-name' + (entry.name === myPeerId ? ' is-me' : '');
+    nameEl.textContent = entry.name;
+
+    left.appendChild(rankEl);
+    left.appendChild(nameEl);
+
+    const burnedEl = document.createElement('span');
+    burnedEl.className = 'mvp-burned';
+    const formattedBurned = Number.isInteger(entry.burned) ? entry.burned : entry.burned.toFixed(2);
+    burnedEl.textContent = `${formattedBurned} ⭕️`;
+
+    row.appendChild(left);
+    row.appendChild(burnedEl);
+    topMvpListEl.appendChild(row);
+  });
+}
+
+function openTopMvpModal(){
+  renderTopMvpList();
+  topMvpModal.classList.add('show');
+}
+
+document.getElementById('topMvpBtn').addEventListener('click', openTopMvpModal);
+document.getElementById('closeTopMvpBtn').addEventListener('click', () => topMvpModal.classList.remove('show'));
 
 function openStats(){
   refreshRecipientSelect();
@@ -3316,6 +3546,7 @@ document.getElementById('closeStatsBtn').addEventListener('click', () => statsMo
 const helpModal = document.getElementById('helpModal');
 document.getElementById('helpBtn').addEventListener('click', () => helpModal.classList.add('show'));
 document.getElementById('closeHelpBtn').addEventListener('click', () => helpModal.classList.remove('show'));
+
 
 /* =========================================================
    FLIGHT PHYSICS
