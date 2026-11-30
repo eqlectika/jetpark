@@ -3461,12 +3461,20 @@ function refreshRecipientSelect(){
       .filter(name => name && name !== myPeerId)
   ));
 
-  peerNames.forEach(name => {
-    const opt = document.createElement('option');
-    opt.value = name;
-    opt.textContent = name;
-    recipientSelect.appendChild(opt);
-  });
+  if (!peerNames.length){
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = 'No online peers';
+    emptyOpt.disabled = true;
+    recipientSelect.appendChild(emptyOpt);
+  } else {
+    peerNames.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      recipientSelect.appendChild(opt);
+    });
+  }
 
   if (prevVal === BURN_OPTION_VALUE || peerNames.includes(prevVal)){
     recipientSelect.value = prevVal;
@@ -3475,6 +3483,7 @@ function refreshRecipientSelect(){
   }
   syncTransferActionButton();
 }
+
 
 const topMvpModal = document.getElementById('topMvpModal');
 const topMvpListEl = document.getElementById('topMvpList');
