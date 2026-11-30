@@ -2451,7 +2451,7 @@ function applyBankLabelsVisibility(){
     bankLabelsLayer.style.display = showBankLabels ? '' : 'none';
   }
   if (toggleBankLabelsBtn){
-    toggleBankLabelsBtn.textContent = showBankLabels ? 'Sign Off' : 'Sign On';
+    toggleBankLabelsBtn.textContent = showBankLabels ? 'Sign' : 'Sign';
     toggleBankLabelsBtn.classList.toggle('is-off', !showBankLabels);
   }
   if (showBankLabels && typeof updateBankLabelsScreenPosition === 'function'){
