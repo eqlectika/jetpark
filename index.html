@@ -25,7 +25,7 @@
   font-family:var(--app-font);
 }
 
-canvas{
+canvas{  
   display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;
 }
 
@@ -587,17 +587,16 @@ const RING_ACTIVE_OPACITY = 0.9;
 const RING_FADED_OPACITY = 0.14;
 const RING_COOLDOWN_MS = 30000;
 const AUTO_HACK_INTERVAL = 850;
-const AUTO_PEER_RANGE = 300;
-const AUTO_PEER_COS = 0.86;
-const AUTO_RING_RANGE = 450;
+const AUTO_PEER_RANGE = 350;
+const AUTO_PEER_COS = 0.78;const AUTO_RING_RANGE = 450;
 const AUTO_RING_COS = 0.88;
 
 const BANK_TICK_MS = 850;
 const BANK_LONG_PRESS_MS = 450;
 const BANK_AUTHOR_FEE = 1;
 const BANK_HACK_RANGE = AUTO_RING_RANGE * 0.5;
-const BANK_AIM_RANGE = AUTO_RING_RANGE;
-const BANK_AIM_COS = AUTO_RING_COS;
+const BANK_MAX_DRAIN_PER_PLAYER = 0.01;
+const BANK_AIM_RANGE = AUTO_RING_RANGE;const BANK_AIM_COS = AUTO_RING_COS;
 const BANK_HACK_ENTRY_RATE = 0.01;
 const PEER_HACK_AMOUNT = 0.01;
 const PLANET_BOUNDARY_R = PLANET_RADIUS;
@@ -2174,10 +2173,9 @@ function connectMqttBroker(){
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
-    } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
+} else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
       if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
-      if (!isPlayerOutsideBoundary(player.position)) return;
-      const requested = Math.max(0, Number(data.amount || PEER_HACK_AMOUNT));
+      if (player.position.length() < PLANET_BOUNDARY_R - 2) return;      const requested = Math.max(0, Number(data.amount || PEER_HACK_AMOUNT));
       const stolen = Math.min(tokens, requested);
       if (stolen > 0){
         queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
@@ -2429,9 +2427,8 @@ function updateAutoHack(nowMs){
 if (outside && tokens >= PEER_HACK_AMOUNT){
     const peerId = findPeerInCone(AUTO_PEER_RANGE, AUTO_PEER_COS);
     if (peerId){
-      const entry = remotePeers.get(peerId);
-      if (entry && isPlayerOutsideBoundary(entry.mesh.position)){
-        lastAutoHackMs = nowMs;
+const entry = remotePeers.get(peerId);
+      if (entry && entry.mesh.position.length() >= PLANET_BOUNDARY_R - 2){        lastAutoHackMs = nowMs;
         publishMqtt({
           type: 'PEER_HACKED',
           reqId: createMsgId(),
@@ -3013,7 +3010,7 @@ const reticleRingTextPathEl = document.getElementById('reticleRingTextPath');
 
 let hackSession = null; // { bank, entryCostTarget, entryCostPaid, entryTicks, drainPaid, drainTicks, timer }
 let lastBankAttackMs = 0;
-
+let bankTotalDrainedFromPlayer = 0;
 function getBankWorldPosition(bank, outVec){
   const dir = _tmpVec1.set(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
   const r = Number(bank.surfaceR || PLANET_RADIUS);
@@ -3036,9 +3033,9 @@ function findBankInAimCone(){
   let bestAffordableBank = null;
   let bestAffordableScore = Infinity;
 
-  for (const bank of banks){
-    if (!canAffordBankHack(bank)) continue;
-    getBankWorldPosition(bank, _tmpVec1);
+for (const bank of banks){
+    if (bank.owner === myPeerId) continue;
+    if (!canAffordBankHack(bank)) continue;    getBankWorldPosition(bank, _tmpVec1);
     _tmpVec1.sub(origin);
     const dist = _tmpVec1.length();
     if (dist < 0.001 || dist > BANK_AIM_RANGE) continue;
@@ -3119,8 +3116,8 @@ function flushHackSession(){
 
 function startBankHack(bank){
   if (hackSession || !bank) return;
-  if (!isPlayerOutsideBoundary(player.position)) return;
-  const bankDeposit = Number(bank.tokens || 0);
+  if (bank.owner === myPeerId) return;
+  if (!isPlayerOutsideBoundary(player.position)) return;  const bankDeposit = Number(bank.tokens || 0);
   if (bankDeposit <= 0) return;
 
   const entryCostTarget = Number((bankDeposit * BANK_HACK_ENTRY_RATE).toFixed(2));
@@ -3207,19 +3204,36 @@ function updateBanksAttackPlayer(nowMs){
     }
   }
 
-  if (!nearbyBanks.length || totalTokensNearby <= 0) return;
+  if (!nearbyBanks.length){
+    bankTotalDrainedFromPlayer = 0;
+    return;
+  }
+
+  if (totalTokensNearby <= 0) return;
+
+  const remainingCap = Number((BANK_MAX_DRAIN_PER_PLAYER - bankTotalDrainedFromPlayer).toFixed(2));
+  if (remainingCap <= 0) return;
 
   lastBankAttackMs = nowMs;
-  const baseAttackPerTick = Math.min(1, tokens);
+  const baseAttackPerTick = Math.min(remainingCap, tokens);
+  if (baseAttackPerTick <= 0) return;
+
   let banksChanged = false;
+  let drainedThisTick = 0;
 
   for (const item of nearbyBanks){
+    const leftInCap = Number((remainingCap - drainedThisTick).toFixed(2));
+    if (leftInCap <= 0) break;
+
     const share = item.tokens / totalTokensNearby;
-    const desiredDmg = Number((baseAttackPerTick * share).toFixed(2));
+    const rawDmg = Number((baseAttackPerTick * share).toFixed(2));
+    const desiredDmg = Math.min(rawDmg, leftInCap);
     if (desiredDmg <= 0) continue;
 
     const actualTaken = Math.abs(recordTokenDelta(-desiredDmg, `Bank attack ${item.bank.name}`, true));
     if (actualTaken > 0){
+      drainedThisTick = Number((drainedThisTick + actualTaken).toFixed(2));
+      bankTotalDrainedFromPlayer = Number((bankTotalDrainedFromPlayer + actualTaken).toFixed(2));
       item.bank.tokens = Number((Number(item.bank.tokens || 0) + actualTaken).toFixed(2));
       refreshBankMesh(item.bank);
       banksChanged = true;
