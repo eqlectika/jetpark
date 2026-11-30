@@ -585,7 +585,7 @@ const WATER_DAMPING_MOVE = 0.945;
 
 const RING_ACTIVE_OPACITY = 0.9;
 const RING_FADED_OPACITY = 0.14;
-
+const RING_COOLDOWN_MS = 30000;
 const AUTO_HACK_INTERVAL = 850;
 const AUTO_PEER_RANGE = 300;
 const AUTO_PEER_COS = 0.86;
@@ -596,6 +596,10 @@ const BANK_TICK_MS = 850;
 const BANK_LONG_PRESS_MS = 450;
 const BANK_AUTHOR_FEE = 1;
 const BANK_HACK_RANGE = AUTO_RING_RANGE * 0.5;
+const BANK_AIM_RANGE = AUTO_RING_RANGE;
+const BANK_AIM_COS = AUTO_RING_COS;
+const BANK_HACK_ENTRY_RATE = 0.01;
+const PEER_HACK_AMOUNT = 0.01;
 const PLANET_BOUNDARY_R = PLANET_RADIUS;
 
 const _tmpVec1 = new THREE.Vector3();
@@ -1367,9 +1371,15 @@ function createRefractiveWaterMaterial(baseOpacity, timeUniform){
         vec3 deepWater = vec3(0.015, 0.08, 0.34);
         vec3 refractedTint = vec3(0.04, 0.30, 0.82) + refractDir * 0.06;
         vec3 iridescence = mix(refractedTint, vec3(0.18, 0.62, 0.98), shimmer * 0.45);
-        vec3 col = mix(deepWater, iridescence, 0.42 + fresnel * 0.42) + vec3(0.22, 0.62, 1.0) * caustic * 0.24;
+vec3 lightDir = normalize(vec3(0.35, 0.85, 0.3));
+        vec3 halfVec = normalize(lightDir + viewDir);
+        float specGlint = pow(max(dot(n, halfVec), 0.0), 48.0) * (0.45 + 0.55 * shimmer);
 
-        float alpha = clamp((uBaseOpacity * 0.42 + fresnel * 0.24 + caustic * 0.14) * farFade, 0.015, 0.38);
+        vec3 col = mix(deepWater, iridescence, 0.45 + fresnel * 0.45)
+                 + vec3(0.28, 0.72, 1.0) * caustic * 0.42
+                 + vec3(0.95, 0.98, 1.0) * specGlint * 0.85;
+
+        float alpha = clamp((uBaseOpacity * 0.45 + fresnel * 0.26 + caustic * 0.22 + specGlint * 0.35) * farFade, 0.02, 0.55);
         if (alpha < 0.006) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -2167,7 +2177,7 @@ function connectMqttBroker(){
     } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
       if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
       if (!isPlayerOutsideBoundary(player.position)) return;
-      const requested = Math.max(0, Number(data.amount || 1));
+      const requested = Math.max(0, Number(data.amount || PEER_HACK_AMOUNT));
       const stolen = Math.min(tokens, requested);
       if (stolen > 0){
         queueIncomingHack(data.attacker || data.sender || 'peer', stolen);
@@ -2416,7 +2426,7 @@ function updateAutoHack(nowMs){
 
   const outside = isPlayerOutsideBoundary(player.position);
 
-  if (outside && tokens >= 1){
+if (outside && tokens >= PEER_HACK_AMOUNT){
     const peerId = findPeerInCone(AUTO_PEER_RANGE, AUTO_PEER_COS);
     if (peerId){
       const entry = remotePeers.get(peerId);
@@ -2428,7 +2438,7 @@ function updateAutoHack(nowMs){
           target: entry.label,
           targetSid: peerId,
           attacker: myPeerId,
-          amount: 1
+          amount: PEER_HACK_AMOUNT
         });
       }
       return;
@@ -2451,9 +2461,9 @@ const bankLabelsLayer = document.createElement('div');
 bankLabelsLayer.id = 'bankLabelsLayer';
 document.body.appendChild(bankLabelsLayer);
 
+let targetedCenterBank = null;
 let showBankLabels = true;
 const toggleBankLabelsBtn = document.getElementById('toggleBankLabelsBtn');
-
 function applyBankLabelsVisibility(){
   if (bankLabelsLayer){
     bankLabelsLayer.style.display = showBankLabels ? '' : 'none';
@@ -2475,6 +2485,7 @@ if (toggleBankLabelsBtn){
   applyBankLabelsVisibility();
 }
 
+
 function getOrCreateBankLabelEl(bank){
   let el = bankLabelElements.get(bank.id);
   if (!el){
@@ -2483,8 +2494,11 @@ function getOrCreateBankLabelEl(bank){
     bankLabelsLayer.appendChild(el);
     bankLabelElements.set(bank.id, el);
   }
-  el.textContent = bank.owner;
-  el.style.color = '#' + bank.color.toString(16).padStart(6, '0');
+  const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
+  el.textContent = isAimed ? `★ ${bank.owner} ★` : bank.owner;
+  el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
+  el.style.fontWeight = isAimed ? '700' : '400';
+  el.style.textShadow = isAimed ? '0 0 8px #38bdf8' : 'none';
   return el;
 }
 
@@ -2499,8 +2513,13 @@ function updateBankLabelsScreenPosition(){
   const width = window.innerWidth;
   const height = window.innerHeight;
 
-  for (const bank of banks){
+for (const bank of banks){
     const el = getOrCreateBankLabelEl(bank);
+    const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
+    el.textContent = isAimed ? `★ ${bank.owner} ★` : bank.owner;
+    el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
+    el.style.fontWeight = isAimed ? '700' : '400';
+    el.style.textShadow = isAimed ? '0 0 8px #38bdf8' : 'none';
     const group = bankMeshes.get(bank.id);
     if (!group){
       el.style.display = 'none';
@@ -2990,7 +3009,7 @@ function updateBanksAnimation(nowSec){
 }
 
 const reticleRingTextPathEl = document.getElementById('reticleRingTextPath');
-let targetedCenterBank = null;
+
 
 let hackSession = null; // { bank, entryCostTarget, entryCostPaid, entryTicks, drainPaid, drainTicks, timer }
 let lastBankAttackMs = 0;
@@ -3001,28 +3020,66 @@ function getBankWorldPosition(bank, outVec){
   return outVec.copy(dir).multiplyScalar(r);
 }
 
-function findBankAtScreenCenter(){
+function canAffordBankHack(bank){
+  const bankDeposit = Number(bank.tokens || 0);
+  if (bankDeposit <= 0) return false;
+  const entryCost = Number((bankDeposit * BANK_HACK_ENTRY_RATE).toFixed(2));
+  return entryCost > 0 && tokens >= entryCost;
+}
+
+function findBankInAimCone(){
   if (!banks.length) return null;
   camera.updateMatrixWorld();
-  let bestBank = null;
-  let bestDistSq = 0.045 * 0.045; // ~4.5% ot polushiriny/poluvysoty ekrana
+  const origin = camera.getWorldPosition(_tmpVec4);
+  const forward = _tmpVec3.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_tmpQuat1)).normalize();
+
+  let bestAffordableBank = null;
+  let bestAffordableScore = Infinity;
 
   for (const bank of banks){
-    getBankWorldPosition(bank, _tmpVec2);
-    _tmpVec2.project(camera);
-    if (_tmpVec2.z < -1 || _tmpVec2.z > 1) continue;
-    const dSq = _tmpVec2.x * _tmpVec2.x + _tmpVec2.y * _tmpVec2.y;
-    if (dSq < bestDistSq){
-      bestDistSq = dSq;
-      bestBank = bank;
+    if (!canAffordBankHack(bank)) continue;
+    getBankWorldPosition(bank, _tmpVec1);
+    _tmpVec1.sub(origin);
+    const dist = _tmpVec1.length();
+    if (dist < 0.001 || dist > BANK_AIM_RANGE) continue;
+    _tmpVec1.divideScalar(dist);
+    const cosAngle = forward.dot(_tmpVec1);
+    if (cosAngle < BANK_AIM_COS) continue;
+
+    // Prioritet blizhe k centru pricela (menshe ugol), pri ravnom ugle — blizhe po distancii
+    const angleWeight = (1 - cosAngle) * 1000;
+    const score = angleWeight + dist * 0.15;
+    if (score < bestAffordableScore){
+      bestAffordableScore = score;
+      bestAffordableBank = bank;
     }
   }
-  return bestBank;
+  return bestAffordableBank;
+}
+
+function updateBankTargetHighlight(activeBankId){
+  for (const [id, group] of bankMeshes.entries()){
+    const body = group.children[0];
+    const edges = group.children[1];
+    const bank = banks.find(b => b.id === id);
+    if (!bank || !body || !edges) continue;
+    const isTarget = Boolean(activeBankId && id === activeBankId);
+    if (isTarget){
+      body.material.color.setHex(0xffffff);
+      edges.material.color.setHex(0x38bdf8);
+    } else {
+      body.material.color.setHex(bank.color);
+      edges.material.color.setHex(bank.color);
+    }
+  }
 }
 
 function syncReticleBankHackState(){
-  targetedCenterBank = findBankAtScreenCenter();
-  const isBankAimed = Boolean(targetedCenterBank) && isPlayerOutsideBoundary(player.position);
+  const outside = isPlayerOutsideBoundary(player.position);
+  targetedCenterBank = outside ? findBankInAimCone() : null;
+  const isBankAimed = Boolean(targetedCenterBank);
+
+  updateBankTargetHighlight(targetedCenterBank ? targetedCenterBank.id : null);
 
   if (reticleRingTextPathEl){
     reticleRingTextPathEl.textContent = isBankAimed
@@ -3045,7 +3102,7 @@ function flushHackSession(){
   attackBtn.classList.remove('active');
 
   if (s.entryCostPaid > 0){
-    appendExpenseEntry(-s.entryCostPaid, `Hack entry ${s.bank.name} (5%)`);
+    appendExpenseEntry(-s.entryCostPaid, `Hack entry ${s.bank.name} (1%)`);
   }
   if (s.drainPaid > 0){
     appendExpenseEntry(s.drainPaid, `Hack bank ${s.bank.name} (${s.drainTicks} ticks)`);
@@ -3066,8 +3123,8 @@ function startBankHack(bank){
   const bankDeposit = Number(bank.tokens || 0);
   if (bankDeposit <= 0) return;
 
-  const entryCostTarget = Number((bankDeposit * 0.05).toFixed(2));
-  if (entryCostTarget <= 0 || tokens <= 0) return;
+  const entryCostTarget = Number((bankDeposit * BANK_HACK_ENTRY_RATE).toFixed(2));
+  if (entryCostTarget <= 0 || tokens < entryCostTarget) return;
 
   hackSession = {
     bank,
@@ -3091,7 +3148,7 @@ function startBankHack(bank){
       return;
     }
 
-    // Poka ne spishitsja 5% v real'nom vremeni, vzlom ne nachinaetsja
+    // Poka ne spishitsja 1% v real'nom vremeni, vzlom ne nachinaetsja
     if (s.entryCostPaid < s.entryCostTarget){
       const remainingFee = Number((s.entryCostTarget - s.entryCostPaid).toFixed(2));
       const stepFee = Math.min(1, remainingFee, tokens);
@@ -3109,7 +3166,7 @@ function startBankHack(bank){
       if (s.entryCostPaid < s.entryCostTarget) return;
     }
 
-    // 5% spisan — skachivaem v real'nom vremeni
+    // 1% spisan — skachivaem v real'nom vremeni
     const availableInBank = Number(currentBank.tokens || 0);
     if (availableInBank <= 0){
       flushHackSession();
@@ -3135,7 +3192,7 @@ function startBankHack(bank){
 
 function updateBanksAttackPlayer(nowMs){
   if (nowMs - lastBankAttackMs < BANK_TICK_MS) return;
-  if (!banks.length) return;
+  if (!banks.length || tokens <= 0) return;
 
   const nearbyBanks = [];
   let totalTokensNearby = 0;
@@ -3153,13 +3210,28 @@ function updateBanksAttackPlayer(nowMs){
   if (!nearbyBanks.length || totalTokensNearby <= 0) return;
 
   lastBankAttackMs = nowMs;
-  const baseAttackPerTick = 1;
+  const baseAttackPerTick = Math.min(1, tokens);
+  let banksChanged = false;
 
   for (const item of nearbyBanks){
     const share = item.tokens / totalTokensNearby;
-    const dmg = Number((baseAttackPerTick * share).toFixed(2));
-    if (dmg <= 0) continue;
-    recordTokenDelta(-dmg, `Bank attack ${item.bank.name}`, true);
+    const desiredDmg = Number((baseAttackPerTick * share).toFixed(2));
+    if (desiredDmg <= 0) continue;
+
+    const actualTaken = Math.abs(recordTokenDelta(-desiredDmg, `Bank attack ${item.bank.name}`, true));
+    if (actualTaken > 0){
+      item.bank.tokens = Number((Number(item.bank.tokens || 0) + actualTaken).toFixed(2));
+      refreshBankMesh(item.bank);
+      banksChanged = true;
+    }
+  }
+
+  if (banksChanged){
+    saveBanks();
+    publishBanksSync(false);
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+      renderBanksTable();
+    }
   }
 }
 function rebuildAllBanks(){
@@ -3793,9 +3865,10 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 function applyWireframeMode(){
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
+    if (obj === waterOuterMesh || obj === waterInnerMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
-      if (!m || !('wireframe' in m) || m.isShaderMaterial) return;
+      if (!m || !('wireframe' in m)) return;
       m.wireframe = true;
       m.needsUpdate = true;
     });
@@ -3809,7 +3882,7 @@ applyWireframeMode();
 
 function animate(){
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
+  try{  const dt = Math.min(0.05, clock.getDelta());
   elapsedTimeSec += dt;
   waterTimeUniform.value += dt;
   updateDriftingExteriorLights(elapsedTimeSec);
@@ -3914,29 +3987,31 @@ function animate(){
   }
 
 for (let i = 0; i < routeRings.length; i++){
-  if (mintedRingIds.has(i)) continue;
-  const ring = routeRings[i];
-  if (nowMs >= ring.cooldownUntil && player.position.distanceToSquared(ring.mesh.position) < 17 * 17){
-    markRingMintedForever(i, ring);
+      if (mintedRingIds.has(i)) continue;
+      const ring = routeRings[i];
+      if (nowMs >= ring.cooldownUntil && player.position.distanceToSquared(ring.mesh.position) < 17 * 17){
+        markRingMintedForever(i, ring);
+      }
+    }
+
+    updateRouteRingsFade(nowMs);
+    updateAutoHack(nowMs);
+    updateBanksAnimation(elapsedTimeSec);
+    syncReticleBankHackState();
+    updateBanksAttackPlayer(nowMs);
+    updatePlayerShellReflection(nowMs);
+    updatePeerLabelsScreenPosition();
+    updateBankLabelsScreenPosition();
+
+    for (let i = 0; i < backgroundPlanets.length; i++){
+      const planet = backgroundPlanets[i];
+      planet.mesh.rotation.y += planet.rotSpeed;
+      planet.mesh.rotation.x += planet.rotSpeed * 0.2;
+    }
+
+}catch(err){
+    console.error('Animate error:', err);
   }
-}
-
-
-  updateRouteRingsFade(nowMs);
-  updateAutoHack(nowMs);
-  updateBanksAnimation(elapsedTimeSec);
-  syncReticleBankHackState();
-  updateBanksAttackPlayer(nowMs);
-  updatePlayerShellReflection(nowMs);
-  updatePeerLabelsScreenPosition();
-  updateBankLabelsScreenPosition();
-
-  for (let i = 0; i < backgroundPlanets.length; i++){
-    const planet = backgroundPlanets[i];
-    planet.mesh.rotation.y += planet.rotSpeed;
-    planet.mesh.rotation.x += planet.rotSpeed * 0.2;
-  }
-
   renderer.render(scene, camera);
 }
 
