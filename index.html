@@ -2139,6 +2139,12 @@ function connectMqttBroker(){
         flushMqttOutbox();
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
         mergeRemoteBanks(data.banks);
+        } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
+        if (removeBankById(data.bankId, false)){
+          if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+            renderBanksTable();
+          }
+        }
       } else if (data.type === 'CHAT' && typeof data.text === 'string'){
         if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
         appendChatLine(data.sender || 'Peer', data.text);
@@ -2695,6 +2701,44 @@ function disposeBankMesh(group){
   });
 }
 
+  function removeBankById(bankId, decrementCounter = false){
+  const idx = banks.findIndex(b => b.id === bankId);
+  if (idx === -1) return false;
+
+  const removed = banks[idx];
+  banks.splice(idx, 1);
+
+  const mesh = bankMeshes.get(bankId);
+  if (mesh){
+    disposeBankMesh(mesh);
+    banksGroup.remove(mesh);
+    bankMeshes.delete(bankId);
+  }
+
+  const labelEl = bankLabelElements.get(bankId);
+  if (labelEl){
+    labelEl.remove();
+    bankLabelElements.delete(bankId);
+  }
+
+  if (targetedCenterBank && targetedCenterBank.id === bankId){
+    targetedCenterBank = null;
+  }
+
+  if (decrementCounter && removed.arch && bankArchCounters[removed.arch] !== undefined){
+    bankArchCounters[removed.arch] = Math.max(0, Number(bankArchCounters[removed.arch]) - 1);
+  }
+
+  saveBanks();
+  if (removed.owner === myPeerId){
+    publishMqtt({
+      type: 'BANK_REMOVED',
+      bankId
+    }, { queueWhenAlone: true });
+  }
+  return true;
+}
+  
 function refreshBankMesh(bank){
   let group = bankMeshes.get(bank.id);
   if (group){
@@ -3134,22 +3178,31 @@ function startBankHack(bank){
       if (s.entryCostPaid < s.entryCostTarget) return;
     }
 
-    // 1% spisan — skachivaem v real'nom vremeni
+// 1% spisan — skachivaem v real'nom vremeni
     const availableInBank = Number(currentBank.tokens || 0);
     if (availableInBank <= 0){
+      removeBankById(currentBank.id, currentBank.owner === myPeerId);
       flushHackSession();
       return;
     }
     const stealAmt = Math.min(1, availableInBank);
-    currentBank.tokens = Number((availableInBank - stealAmt).toFixed(2));
-    saveBanks();
-    refreshBankMesh(currentBank);
+    const nextBankTokens = Number((availableInBank - stealAmt).toFixed(2));
+    currentBank.tokens = nextBankTokens;
 
     const gained = recordTokenDelta(stealAmt, `Hack bank ${currentBank.name}`, false, true);
     if (gained > 0){
       s.drainPaid = Number((s.drainPaid + gained).toFixed(2));
       s.drainTicks += 1;
     }
+
+    if (nextBankTokens <= 0){
+      removeBankById(currentBank.id, currentBank.owner === myPeerId);
+      flushHackSession();
+      return;
+    }
+
+    saveBanks();
+    refreshBankMesh(currentBank);
   };
 
   stepHackTick();
