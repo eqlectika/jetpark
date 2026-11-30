@@ -39,12 +39,6 @@ canvas{
   #throttleArea,#controlArea{pointer-events:none}
 }
 
-#startButton{
-  position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:60;
-  padding:14px 26px;background:rgba(59,59,79,.88);color:#fff;
-  border:none;border-radius:8px;font-size:16px;cursor:pointer;
-}
-
 .top-left-hud{
   position:fixed;top:max(8px,env(safe-area-inset-top));left:10px;z-index:40;
   display:flex;align-items:center;gap:14px;font-size:13px;
@@ -386,7 +380,6 @@ canvas#statsChart:active{cursor:grabbing}
 </head>
 <body>
   <div class="ios-blur-fix"></div>
-<button id="startButton">FULL SCREEN</button>
 
 <div class="top-left-hud">
   <span id="presenceBadge" class="presence-badge alone">Alone</span>
@@ -987,38 +980,10 @@ tokenBalanceEl.textContent = Number.isInteger(tokens) ? tokens : tokens.toFixed(
 const chatFeed = document.getElementById('chatFeed');
 const chatInput = document.getElementById('chatInput');
 const peerLabelsLayer = document.getElementById('peerLabelsLayer');
-const startButtonEl = document.getElementById('startButton');
 const reticleWrapEl = document.getElementById('reticleWrap');
 const attackBtn = document.getElementById('attackBtn');
 const reticleModeTag = document.getElementById('reticleModeTag');
 const buildMenu = document.getElementById('buildMenu');
-
-function syncFullscreenButtonVisibility(){
-  const isStandalonePwa =
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.matchMedia('(display-mode: fullscreen)').matches ||
-    window.navigator.standalone === true;
-  const isIosDevice =
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const canRequestFullscreen =
-    typeof document.documentElement.requestFullscreen === 'function' ||
-    typeof document.documentElement.webkitRequestFullscreen === 'function';
-
-  const shouldShow = !isStandalonePwa && !isIosDevice && canRequestFullscreen;
-  startButtonEl.style.display = shouldShow ? 'block' : 'none';
-}
-
-syncFullscreenButtonVisibility();
-window.matchMedia('(display-mode: standalone)').addEventListener('change', syncFullscreenButtonVisibility);
-window.matchMedia('(display-mode: fullscreen)').addEventListener('change', syncFullscreenButtonVisibility);
-
-startButtonEl.addEventListener('click', () => {
-  startButtonEl.style.display = 'none';
-  if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-  else if (document.documentElement.webkitRequestFullscreen) document.documentElement.webkitRequestFullscreen();
-  if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-});
 
 let currentThrottle = 0;
 let touchJoystick = { active: false, startX: 0, startY: 0, moveX: 0, moveY: 0 };
@@ -1106,6 +1071,12 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 document.body.appendChild(renderer.domElement);
+
+document.addEventListener('pointerdown', () => {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => {});
+  }
+}, { once: true });
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 pmremGenerator.compileEquirectangularShader();
