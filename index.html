@@ -10,13 +10,16 @@
 <meta property="og:image:height" content="1280">
 <link rel="manifest" href="manifest.json">
 <title>Outside-in | Jetpack Mint &amp; Hack</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
 <style>
 :root{
   --app-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:var(--app-font)}
-html,body{
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}html,body{
   width:100%;height:100%;overflow:hidden;
   touch-action:none;-ms-touch-action:none;background:#0a0a12;color:#eef2ff;
   font-family:var(--app-font);
@@ -74,52 +77,18 @@ canvas{
   touch-action:none;
 }
 #reticleModeTag{
-  position:fixed;
-  z-index:46;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  font-size:11px;
-  font-weight:700;
-  letter-spacing:.5px;
-  line-height:1;
-  text-transform:uppercase;
-  color:#ffffff;
-  text-shadow:0 1px 3px rgba(0,0,0,.9);
-  background:none;
-  border:none;
-  padding:0;
-  white-space:nowrap;
   pointer-events:none;
   user-select:none;
+  font-family: 'Pirata One', serif !important;
+  font-size: 18px;
 }
-
 #attackBtn{
-  width:64px;
-  height:64px;
-  background:transparent;
-  border:none;
-  color:rgba(255,255,255,.75);
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  cursor:grab;
-  touch-action:none;
-}
-
-
-#attackBtn svg{
-  width:100%;
-  height:100%;
-}
-
-
-#attackBtn{
-  width:156px;height:156px;
+  width:56px;height:56px;
   background:transparent;border:none;
-  color:rgba(255,255,255,.62);
+  color:rgba(255,255,255,.88);
   display:flex;align-items:center;justify-content:center;
   cursor:grab;touch-action:none;
+  transition:color .15s ease, filter .15s ease;
 }
 #attackBtn.active{
   color:#7dd3fc;
@@ -435,11 +404,24 @@ canvas#statsChart:active{cursor:grabbing}
 <div id="controlArea"></div>
 
 <div id="reticleWrap">
-  <div id="reticleModeTag" aria-hidden="true">SKY</div>
   <div id="attackBtn" title="Drag to move. Long-press to build. Tap to switch mode.">
-    <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-      <circle cx="18" cy="18" r="11" stroke="currentColor" stroke-width="2"/>
-    </svg>
+    <svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+      <defs>
+        <path id="reticleRingPath"
+              d="M 28,28 m -23,0 a 23,23 0 1,1 46,0 a 23,23 0 1,1 -46,0"/>
+      </defs>
+
+      <!-- текст по кругу -->
+      <text font-size="6" font-weight="700"
+            fill="currentColor" style="text-transform:uppercase">
+        <textPath href="#reticleRingPath" startOffset="50%" text-anchor="middle" textLength="144">TAP TO SHAPE&#160;&#160;★&#160;&#160;LONG PRESS TO BUILD&#160;&#160;★&#160;&#160;</textPath>
+      </text>
+      <!-- подпись режима внутри -->
+      <text id="reticleModeTag" x="28" y="29" text-anchor="middle" dominant-baseline="middle"
+            font-family="'Pirata One', serif"
+            font-size="15" font-weight="700" letter-spacing="0.5"
+            fill="currentColor"
+            style="text-transform:uppercase; paint-order:stroke; stroke:rgba(0,0,0,.55); stroke-width:1.2px;">SKY</text>    </svg>
   </div>
 </div>
 
@@ -2559,13 +2541,8 @@ let buildMode = store.get('build_mode', 'sky');
 if (!['sky', 'flat', 'cube'].includes(buildMode)) buildMode = 'sky';
 
 function updateReticleModeTag(){
+  // reticleModeTag теперь <text> внутри SVG
   reticleModeTag.textContent = buildMode.toUpperCase();
-    const r = attackBtn.getBoundingClientRect();
-  reticleModeTag.style.left = r.left + 'px';
-  reticleModeTag.style.top = r.top + 'px';
-  reticleModeTag.style.width = r.width + 'px';
-  reticleModeTag.style.height = r.height + 'px';
-
   buildMenu.querySelectorAll('.build-menu-item').forEach(btn => {
     btn.classList.toggle('current', btn.dataset.mode === buildMode);
   });
