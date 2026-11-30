@@ -414,7 +414,7 @@ canvas#statsChart:active{cursor:grabbing}
       <!-- текст по кругу -->
       <text font-size="6" font-weight="700"
             fill="currentColor" style="text-transform:uppercase">
-        <textPath href="#reticleRingPath" startOffset="50%" text-anchor="middle" textLength="144">TAP TO SHAPE&#160;&#160;★&#160;&#160;LONG PRESS TO BUILD&#160;&#160;★&#160;&#160;</textPath>
+        <textPath id="reticleRingTextPath" href="#reticleRingPath" startOffset="50%" text-anchor="middle" textLength="144">TAP TO SHAPE&#160;&#160;★&#160;&#160;LONG PRESS TO BUILD&#160;&#160;★&#160;&#160;</textPath>
       </text>
       <!-- подпись режима внутри -->
       <text id="reticleModeTag" x="28" y="29" text-anchor="middle" dominant-baseline="middle"
@@ -595,6 +595,8 @@ const AUTO_RING_COS = 0.88;
 const BANK_TICK_MS = 850;
 const BANK_LONG_PRESS_MS = 450;
 const BANK_AUTHOR_FEE = 1;
+const BANK_HACK_RANGE = AUTO_RING_RANGE * 0.5;
+const PLANET_BOUNDARY_R = PLANET_RADIUS;
 
 const _tmpVec1 = new THREE.Vector3();
 const _tmpVec2 = new THREE.Vector3();
@@ -2162,8 +2164,9 @@ function connectMqttBroker(){
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
-       } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
+    } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
       if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
+      if (!isPlayerOutsideBoundary(player.position)) return;
       const requested = Math.max(0, Number(data.amount || 1));
       const stolen = Math.min(tokens, requested);
       if (stolen > 0){
@@ -2279,6 +2282,7 @@ peerIdInput.addEventListener('blur', () => {
 
 window.addEventListener('pagehide', () => {
   stopBankBuilding();
+  flushHackSession();
   for (const key of Array.from(incomingHackSessions.keys())){
     flushIncomingHack(key);
   }
@@ -2403,14 +2407,20 @@ function triggerRingCaptureByIndex(idx, nowMs = Date.now()){
    ========================================================= */
 let lastAutoHackMs = 0;
 
+function isPlayerOutsideBoundary(pos = player.position){
+  return pos.length() >= PLANET_BOUNDARY_R;
+}
+
 function updateAutoHack(nowMs){
   if (nowMs - lastAutoHackMs < AUTO_HACK_INTERVAL) return;
 
-  if (tokens >= 1){
+  const outside = isPlayerOutsideBoundary(player.position);
+
+  if (outside && tokens >= 1){
     const peerId = findPeerInCone(AUTO_PEER_RANGE, AUTO_PEER_COS);
     if (peerId){
       const entry = remotePeers.get(peerId);
-      if (entry){
+      if (entry && isPlayerOutsideBoundary(entry.mesh.position)){
         lastAutoHackMs = nowMs;
         publishMqtt({
           type: 'PEER_HACKED',
@@ -2424,8 +2434,6 @@ function updateAutoHack(nowMs){
       return;
     }
   }
-
-
 
   const ringIdx = findRingInCone(AUTO_RING_RANGE, AUTO_RING_COS, nowMs);
   if (ringIdx !== -1){
@@ -2915,7 +2923,11 @@ attackBtn.addEventListener('pointerdown', (e) => {
   bankLongPressTimer = setTimeout(() => {
     bankLongPressTimer = null;
     if (!bankPressMoved){
-      startBankBuilding();
+      if (targetedCenterBank && isPlayerOutsideBoundary(player.position)){
+        startBankHack(targetedCenterBank);
+      } else {
+        startBankBuilding();
+      }
     }
   }, BANK_LONG_PRESS_MS);
 });
@@ -2943,6 +2955,10 @@ function onAttackBtnRelease(e){
   if (bankLongPressTimer){
     clearTimeout(bankLongPressTimer);
     bankLongPressTimer = null;
+  }
+  if (hackSession){
+    flushHackSession();
+    return;
   }
   if (buildingBank){
     stopBankBuilding();
@@ -2973,7 +2989,179 @@ function updateBanksAnimation(nowSec){
   }
 }
 
+const reticleRingTextPathEl = document.getElementById('reticleRingTextPath');
+let targetedCenterBank = null;
 
+let hackSession = null; // { bank, entryCostTarget, entryCostPaid, entryTicks, drainPaid, drainTicks, timer }
+let lastBankAttackMs = 0;
+
+function getBankWorldPosition(bank, outVec){
+  const dir = _tmpVec1.set(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
+  const r = Number(bank.surfaceR || PLANET_RADIUS);
+  return outVec.copy(dir).multiplyScalar(r);
+}
+
+function findBankAtScreenCenter(){
+  if (!banks.length) return null;
+  camera.updateMatrixWorld();
+  let bestBank = null;
+  let bestDistSq = 0.045 * 0.045; // ~4.5% ot polushiriny/poluvysoty ekrana
+
+  for (const bank of banks){
+    getBankWorldPosition(bank, _tmpVec2);
+    _tmpVec2.project(camera);
+    if (_tmpVec2.z < -1 || _tmpVec2.z > 1) continue;
+    const dSq = _tmpVec2.x * _tmpVec2.x + _tmpVec2.y * _tmpVec2.y;
+    if (dSq < bestDistSq){
+      bestDistSq = dSq;
+      bestBank = bank;
+    }
+  }
+  return bestBank;
+}
+
+function syncReticleBankHackState(){
+  targetedCenterBank = findBankAtScreenCenter();
+  const isBankAimed = Boolean(targetedCenterBank) && isPlayerOutsideBoundary(player.position);
+
+  if (reticleRingTextPathEl){
+    reticleRingTextPathEl.textContent = isBankAimed
+      ? 'TAP TO CALL\u00A0\u00A0★\u00A0\u00A0LONG PRESS TO JOB\u00A0\u00A0★\u00A0\u00A0'
+      : 'TAP TO SHAPE\u00A0\u00A0★\u00A0\u00A0LONG PRESS TO BUILD\u00A0\u00A0★\u00A0\u00A0';
+  }
+  if (reticleModeTag){
+    reticleModeTag.textContent = isBankAimed ? 'HACK' : buildMode.toUpperCase();
+  }
+}
+
+function flushHackSession(){
+  if (!hackSession) return;
+  const s = hackSession;
+  if (s.timer){
+    clearInterval(s.timer);
+    s.timer = null;
+  }
+  hackSession = null;
+  attackBtn.classList.remove('active');
+
+  if (s.entryCostPaid > 0){
+    appendExpenseEntry(-s.entryCostPaid, `Hack entry ${s.bank.name} (5%)`);
+  }
+  if (s.drainPaid > 0){
+    appendExpenseEntry(s.drainPaid, `Hack bank ${s.bank.name} (${s.drainTicks} ticks)`);
+  }
+  if (s.entryCostPaid > 0 || s.drainPaid > 0){
+    saveEconomy();
+    publishBanksSync(true);
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+      if (typeof renderBanksTable === 'function') renderBanksTable();
+    }
+  }
+}
+
+function startBankHack(bank){
+  if (hackSession || !bank) return;
+  if (!isPlayerOutsideBoundary(player.position)) return;
+  const bankDeposit = Number(bank.tokens || 0);
+  if (bankDeposit <= 0) return;
+
+  const entryCostTarget = Number((bankDeposit * 0.05).toFixed(2));
+  if (entryCostTarget <= 0 || tokens <= 0) return;
+
+  hackSession = {
+    bank,
+    entryCostTarget,
+    entryCostPaid: 0,
+    entryTicks: 0,
+    drainPaid: 0,
+    drainTicks: 0,
+    timer: null
+  };
+  attackBtn.classList.add('active');
+
+  const stepHackTick = () => {
+    if (!hackSession) return;
+    const s = hackSession;
+    const currentBank = banks.find(b => b.id === s.bank.id) || s.bank;
+    s.bank = currentBank;
+
+    if (!isPlayerOutsideBoundary(player.position)){
+      flushHackSession();
+      return;
+    }
+
+    // Poka ne spishitsja 5% v real'nom vremeni, vzlom ne nachinaetsja
+    if (s.entryCostPaid < s.entryCostTarget){
+      const remainingFee = Number((s.entryCostTarget - s.entryCostPaid).toFixed(2));
+      const stepFee = Math.min(1, remainingFee, tokens);
+      if (stepFee <= 0){
+        flushHackSession();
+        return;
+      }
+      const spent = Math.abs(recordTokenDelta(-stepFee, `Hack entry ${currentBank.name}`, true, true));
+      if (spent <= 0){
+        flushHackSession();
+        return;
+      }
+      s.entryCostPaid = Number((s.entryCostPaid + spent).toFixed(2));
+      s.entryTicks += 1;
+      if (s.entryCostPaid < s.entryCostTarget) return;
+    }
+
+    // 5% spisan — skachivaem v real'nom vremeni
+    const availableInBank = Number(currentBank.tokens || 0);
+    if (availableInBank <= 0){
+      flushHackSession();
+      return;
+    }
+    const stealAmt = Math.min(1, availableInBank);
+    currentBank.tokens = Number((availableInBank - stealAmt).toFixed(2));
+    saveBanks();
+    refreshBankMesh(currentBank);
+
+    const gained = recordTokenDelta(stealAmt, `Hack bank ${currentBank.name}`, false, true);
+    if (gained > 0){
+      s.drainPaid = Number((s.drainPaid + gained).toFixed(2));
+      s.drainTicks += 1;
+    }
+  };
+
+  stepHackTick();
+  if (hackSession){
+    hackSession.timer = setInterval(stepHackTick, BANK_TICK_MS);
+  }
+}
+
+function updateBanksAttackPlayer(nowMs){
+  if (nowMs - lastBankAttackMs < BANK_TICK_MS) return;
+  if (!banks.length) return;
+
+  const nearbyBanks = [];
+  let totalTokensNearby = 0;
+
+  for (const bank of banks){
+    getBankWorldPosition(bank, _tmpVec3);
+    const dist = player.position.distanceTo(_tmpVec3);
+    if (dist <= BANK_HACK_RANGE){
+      const bTok = Math.max(0, Number(bank.tokens || 0));
+      nearbyBanks.push({ bank, tokens: bTok });
+      totalTokensNearby += bTok;
+    }
+  }
+
+  if (!nearbyBanks.length || totalTokensNearby <= 0) return;
+
+  lastBankAttackMs = nowMs;
+  const baseAttackPerTick = 1;
+
+  for (const item of nearbyBanks){
+    const share = item.tokens / totalTokensNearby;
+    const dmg = Number((baseAttackPerTick * share).toFixed(2));
+    if (dmg <= 0) continue;
+    recordTokenDelta(-dmg, `Bank attack ${item.bank.name}`, true);
+  }
+}
 function rebuildAllBanks(){
   for (const bank of banks){
     refreshBankMesh(bank);
@@ -3400,13 +3588,16 @@ selectAllBanksBtn.addEventListener('click', () => {
 withdrawSelectedBanksBtn.addEventListener('click', () => {
   if (!selectedBankIds.size) return;
 
+  const playerOutside = isPlayerOutsideBoundary(player.position);
   let totalWithdrawn = 0;
   const toRemove = [];
   const archDecrements = {};
 
   for (const bank of banks){
     if (selectedBankIds.has(bank.id) && bank.owner === myPeerId){
-      totalWithdrawn += bank.tokens;
+      const bankOutside = Number(bank.surfaceR || PLANET_RADIUS) >= PLANET_BOUNDARY_R && bank.side !== -1;
+      if (bankOutside !== playerOutside) continue;
+      totalWithdrawn += Number(bank.tokens || 0);
       toRemove.push(bank.id);
       archDecrements[bank.arch] = (archDecrements[bank.arch] || 0) + 1;
     }
@@ -3418,10 +3609,8 @@ withdrawSelectedBanksBtn.addEventListener('click', () => {
     return;
   }
 
-  // Вернуть токены на баланс
   recordTokenDelta(totalWithdrawn, 'Withdrawal', false);
 
-  // Удалить меши с освобождением ресурсов
   for (const id of toRemove){
     const mesh = bankMeshes.get(id);
     if (mesh){
@@ -3431,11 +3620,8 @@ withdrawSelectedBanksBtn.addEventListener('click', () => {
     }
   }
 
-  // Удалить банки из массива
   banks = banks.filter(b => !toRemove.includes(b.id));
 
-  // Откатить счётчики архитектур (номер не переиспользуется, но счётчик уменьшается,
-  // чтобы следующий банк той же архитектуры не прыгал через номера)
   for (const arch in archDecrements){
     if (bankArchCounters[arch] !== undefined){
       bankArchCounters[arch] = Math.max(0, Number(bankArchCounters[arch]) - archDecrements[arch]);
@@ -3739,6 +3925,8 @@ for (let i = 0; i < routeRings.length; i++){
   updateRouteRingsFade(nowMs);
   updateAutoHack(nowMs);
   updateBanksAnimation(elapsedTimeSec);
+  syncReticleBankHackState();
+  updateBanksAttackPlayer(nowMs);
   updatePlayerShellReflection(nowMs);
   updatePeerLabelsScreenPosition();
   updateBankLabelsScreenPosition();
