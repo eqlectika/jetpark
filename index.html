@@ -2175,38 +2175,16 @@ function connectMqttBroker(){
         publishCurrentState(true);
         publishBanksSync(true);
         flushMqttOutbox();
-} else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
-        const idx = banks.findIndex(b => b.id === data.bankId);
-        if (idx !== -1){
-          const mesh = bankMeshes.get(data.bankId);
-          if (mesh){
-            disposeBankMesh(mesh);
-            banksGroup.remove(mesh);
-            bankMeshes.delete(data.bankId);
-          }
-          const labelEl = bankLabelElements.get(data.bankId);
-          if (labelEl){
-            labelEl.remove();
-            bankLabelElements.delete(data.bankId);
-          }
-          if (targetedCenterBank && targetedCenterBank.id === data.bankId){
-            targetedCenterBank = null;
-          }
-          banks.splice(idx, 1);
-          saveBanks();
+      } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
+        if (removeBankById(data.bankId, false)){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
             renderBanksTable();
           }
         }
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
         mergeRemoteBanks(data.banks, data.sender);
-        } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
-        if (removeBankById(data.bankId, false)){
-          if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
-            renderBanksTable();
-          }
-        }
-      } else if (data.type === 'CHAT' && typeof data.text === 'string'){
+      }
+        else if (data.type === 'CHAT' && typeof data.text === 'string'){
         if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
         appendChatLine(data.sender || 'Peer', data.text);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
@@ -3275,7 +3253,9 @@ function startBankHack(bank){
     }
 
     if (nextBankTokens <= 0){
-      removeBankById(currentBank.id, currentBank.owner === myPeerId);
+      const bankIdToRemove = currentBank.id;
+      removeBankById(bankIdToRemove, currentBank.owner === myPeerId);
+      publishMqtt({ type: 'BANK_REMOVED', bankId: bankIdToRemove }, { queueWhenAlone: true });
       flushHackSession();
       return;
     }
