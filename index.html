@@ -19,11 +19,15 @@
 :root{
   --app-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}html,body{
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{
   width:100%;height:100%;overflow:hidden;
   touch-action:none;-ms-touch-action:none;background:#0a0a12;color:#eef2ff;
   font-family:var(--app-font);
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
 }
+
 
 canvas{  
   display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;
@@ -157,6 +161,15 @@ canvas{
   font-size:12px;line-height:1.35;pointer-events:none;
   display:flex;flex-direction:column;gap:2px;
 }
+@media (orientation: landscape){
+  #chatFeed{
+    font-size:10px;
+    line-height:1.25;
+    max-height:84px;
+    bottom:42px;
+  }
+}
+
 .chat-line{background:none;padding:1px 2px;color:#f1f5f9;text-shadow:0 1px 2px #000}
 .chat-line span{color:#38bdf8;font-weight:600}
 
