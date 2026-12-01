@@ -2818,6 +2818,13 @@ function updateReticleModeTag(){
   });
 }
 updateReticleModeTag();
+const savedReticlePos = store.get('reticle_pos', null);
+if (savedReticlePos && typeof savedReticlePos.left === 'number' && typeof savedReticlePos.top === 'number'){
+  reticleWrapEl.style.left = Math.max(0, Math.min(window.innerWidth - 56, savedReticlePos.left)) + 'px';
+  reticleWrapEl.style.top = Math.max(0, Math.min(window.innerHeight - 56, savedReticlePos.top)) + 'px';
+  reticleWrapEl.style.right = 'auto';
+  reticleWrapEl.style.bottom = 'auto';
+}
 
 function nearestArchForDir(dir){
   let best = centerObjects[0];
@@ -3239,13 +3246,18 @@ attackBtn.addEventListener('pointermove', (e) => {
     if (bankLongPressTimer){ clearTimeout(bankLongPressTimer); bankLongPressTimer = null; }
   }
   if (bankPressMoved){
-    const nx = Math.max(8, Math.min(window.innerWidth - 64, e.clientX - bankBtnDrag.ox));
-    const ny = Math.max(66, Math.min(window.innerHeight - 104, e.clientY - bankBtnDrag.oy));
+    
+const nx = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - bankBtnDrag.ox));
+const ny = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - bankBtnDrag.oy));
+
+
     reticleWrapEl.style.left = nx + 'px';
     reticleWrapEl.style.top = ny + 'px';
     reticleWrapEl.style.right = 'auto';
     reticleWrapEl.style.bottom = 'auto';
   }
+  store.set('reticle_pos', { left: nx, top: ny });
+
 });
 
 function onAttackBtnRelease(e){
