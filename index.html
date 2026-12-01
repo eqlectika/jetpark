@@ -191,6 +191,23 @@ canvas{
   border-color:#64748b;
   color:#fff;
 }
+.help-update-row{
+  margin-bottom:12px;
+}
+.update-page-btn{
+  background:#0284c7;
+  border:1px solid #38bdf8;
+  color:#ffffff;
+  border-radius:6px;
+  padding:6px 12px;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.update-page-btn:hover{
+  background:#0369a1;
+  border-color:#7dd3fc;
+}
 
 .timeframe-bar{
   display:flex;gap:6px;margin-bottom:8px;flex-shrink:0;
@@ -527,6 +544,9 @@ canvas#statsChart:active{cursor:grabbing}
           <line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
       </button>
+    </div>
+        <div class="help-update-row">
+      <button id="updatePageBtn" class="update-page-btn" type="button">Update</button>
     </div>
 
     <p><strong>Touch Controls:</strong> Drag up or down on the left half of the screen for throttle; drag on the right half to tilt.</p>
@@ -3943,6 +3963,28 @@ document.getElementById('closeStatsBtn').addEventListener('click', () => statsMo
 const helpModal = document.getElementById('helpModal');
 document.getElementById('helpBtn').addEventListener('click', () => helpModal.classList.add('show'));
 document.getElementById('closeHelpBtn').addEventListener('click', () => helpModal.classList.remove('show'));
+
+const updatePageBtn = document.getElementById('updatePageBtn');
+if (updatePageBtn){
+  updatePageBtn.addEventListener('click', async () => {
+    try{
+      if ('caches' in window){
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    }catch{}
+    try{
+      if ('serviceWorker' in navigator){
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+      }
+    }catch{}
+    const url = new URL(window.location.href);
+    url.searchParams.set('_u', String(Date.now()));
+    window.location.replace(url.toString());
+  });
+}
+
 
 
 /* =========================================================
