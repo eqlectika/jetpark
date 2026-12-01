@@ -40,8 +40,8 @@ canvas{
 }
 
 .top-left-hud{
-  position:fixed;top:max(8px,env(safe-area-inset-top));left:10px;z-index:40;
-  display:flex;align-items:center;gap:14px;font-size:13px;
+  position:fixed;top:calc(env(safe-area-inset-top, 0px) + 4px);left:10px;z-index:40;
+  display:flex;align-items:center;gap:14px;font-size:13px;padding-bottom:4px;
 }
 .presence-badge{font-weight:700;letter-spacing:.3px}
 .presence-badge.alone{color:#94a3b8}
@@ -54,8 +54,8 @@ canvas{
 .top-btn:hover{color:#fff}
 
 .top-right-hud{
-  position:fixed;top:max(8px,env(safe-area-inset-top));right:10px;z-index:40;
-  display:flex;align-items:center;font-size:13px;
+  position:fixed;top:calc(env(safe-area-inset-top, 0px) + 4px);right:10px;z-index:40;
+  display:flex;align-items:center;font-size:13px;padding-bottom:4px;
 }
 #peerIdInput{
   background:none;border:none;border-bottom:1px solid transparent;
@@ -115,20 +115,37 @@ canvas{
   display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;
 }
 .chat-dock{
-  pointer-events:auto;display:flex;align-items:center;
-  background:rgba(10,13,25,.78);border:1px solid rgba(148,163,184,.25);
-  border-radius:8px;padding:4px 8px;
+  pointer-events:auto;display:flex;align-items:center;gap:6px;
   width:62vw;max-width:none;
 }
 #chatInput{
-  background:none;border:none;color:#fff;font-size:13px;
-  width:100%;outline:none;user-select:text;-webkit-user-select:text;
+  background:rgba(10,13,25,.78);border:1px solid rgba(148,163,184,.8);border-radius:4px;
+  color:#fff;font-size:13px;padding:5px 8px;
+  width:100%;min-width:0;outline:none;user-select:text;-webkit-user-select:text;
 }
+#chatInput:focus{border-color:#38bdf8}
 #chatInput::placeholder{color:#64748b}
+.ptt-btn{
+  background:rgba(10,13,25,.78);
+  border:1px solid rgba(148,163,184,1.0);
+  border-radius:4px;
+  color:#94a3b8;
+  font-size:14px;
+  line-height:1;
+  padding:5px 8px;
+  cursor:pointer;
+  flex-shrink:0;
+  touch-action:none;
+}
+.ptt-btn:hover{border-color:#cbd5e1;color:#fff}
+.ptt-btn.recording{
+  border-color:#f87171;
+  color:#f87171;
+}
 
 .token-dock{
   pointer-events:auto;background:rgba(10,13,25,.75);
-  border:1px solid rgba(148,163,184,.22);border-radius:8px;
+  border:1px solid rgba(148,163,184,1.0);border-radius:4px;
   padding:5px 10px;font-size:13px;font-weight:700;color:#fbbf24;cursor:pointer;white-space:nowrap;
 }
 
@@ -264,7 +281,10 @@ canvas#statsChart:active{cursor:grabbing}
 .help-text p{margin-bottom:8px;font-size:13px;line-height:1.45;color:#cbd5e1}
 .help-footer-logo{
   margin-top:16px;padding-top:12px;border-top:1px solid #1e293b;
-  display:flex;justify-content:center;align-items:center;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;
+}
+.help-footer-caption{
+  font-size:12px;line-height:1.35;color:#94a3b8;text-align:center;
 }
 .help-footer-logo a{
   display:inline-flex;align-items:center;justify-content:center;
@@ -487,8 +507,9 @@ canvas#statsChart:active{cursor:grabbing}
 <div class="bottom-bar">
   <div class="chat-dock">
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
+    <button id="pttBtn" class="ptt-btn" type="button" title="Hold to talk">Hold To Talk</button>
   </div>
-  <div class="token-dock" id="tokenCounterDock">⭕️ <span id="tokenBalanceEl">100</span></div>
+  <div class="token-dock" id="tokenCounterDock">⭕️ <span id="tokenBalanceEl">100</span> JP</div>
 </div>
 
 <div class="modal-overlay" id="statsModal">
@@ -559,15 +580,16 @@ canvas#statsChart:active{cursor:grabbing}
         <div class="help-update-row">
       <button id="updatePageBtn" class="update-page-btn" type="button">Update</button>
     </div>
-
-    <p><strong>Touch Controls:</strong> Drag up or down on the left half of the screen for throttle; drag on the right half to tilt.</p>
-    <p><strong>Desktop Controls:</strong> Use Arrow keys (<code>←</code> <code>↑</code> <code>↓</code> <code>→</code>) or hold left mouse button and drag to tilt; hold <code>Space</code> for forward thrust (double-tap <code>Space</code> for boost) or <code>B</code> for reverse thrust.</p>
-    <p><strong>Auto-Hack:</strong> Spheres in your aim cone and range are collected automatically anywhere; nearby players outside in your aim cone and range are hacked automatically.</p>
-    <p><strong>Build Banks:</strong> Drag the mode dial to reposition. Long-press it to build a bank at screen center inside and outside (1 token per tick). Tap it to switch mode: Sky / Flat / Cube.</p>
-    <p><strong>Hack Banks:</strong> Aim at another player's bank outside (<code>HACK</code> mode) and long-press the mode dial to pay the 1% entry fee in ticks and drain 1 per tick. Nearby banks also drain up to 0.01 tokens per tick.</p>
-    <p><strong>Free Flight &amp; Gravity:</strong> Fly in any direction indefinitely. Gravity is zero at the planet center and zero at the matching outer height.</p>
-    <p><strong>Stats, Burn &amp; Top:</strong> Tap your token counter to open Stats (candlestick chart, transfers, <code>Burn</code> to climb the <code>Top</code> leaderboard, transaction history, and bank <code>Withdrawal</code>).</p>
-    <p><strong>Labels &amp; Reset:</strong> Use <code>Sign</code> in the top bar to toggle bank name tags, and <code>Reset to Default</code> below to clear local data and reload.</p>
+    <p><strong>Update above to clear cache, fix bug and new features</strong></p>
+    <p><strong>Touch Controls:</strong> Drag up or down on the left half of the screen for throttle; drag on the right half to tilt</p>
+    <p><strong>Desktop Controls:</strong> Use Arrow keys (<code>←</code> <code>↑</code> <code>↓</code> <code>→</code>) or hold left mouse button and drag to tilt; hold <code>Space</code> for forward thrust (double-tap <code>Space</code> for boost) or <code>B</code> for reverse thrust</p>
+    <p><strong>Auto-Hack:</strong> Colored spheres in your aim cone and range are collected inside anywhere and other players hacked only outside automatically</p>
+    <p><strong>Build Banks:</strong> Long-press mode dial circle to build a bank at screen center inside and outside (1JP per tick). Tap it to switch mode: Sky/Flat/Cube</p>
+    <p><strong>Hack Banks:</strong> Aim at any bank outside and long-press the mode dial circle to pay 0.01JP per ticks up to the 1% of bank pool before draining 1JP of treasury per tick. Caution: Nearby banks and players also drain you up to 0.01JP per tick</p>
+    <p><strong>Free Flight &amp; Gravity:</strong> Fly in any direction indefinitely. Gravity is zero at the planet center and zero at the matching outer height</p>
+    <p><strong>Stats, Burn &amp; Top:</strong> Tap your token counter to open Stats (candlestick chart, transfers, <code>Burn</code> to climb the <code>Top</code> leaderboard, transaction history, and bank <code>Withdrawal</code>)</p>
+    <p><strong>Labels &amp; Reset:</strong> Use your name in the top-right bar to toggle bank name tags</p>
+    <p><strong>Reset below to clear local data and reload</strong></p>
     <div style="margin-top:12px">
       <button id="resetToDefaultBtn" class="reset" type="button">Reset to Default</button>
     </div>
@@ -575,6 +597,7 @@ canvas#statsChart:active{cursor:grabbing}
       <a href="../match.html" title="Match">
         <img src="fleurdelis.png" alt="Fleur-de-lis">
       </a>
+      <div class="help-footer-caption">Web terminals that make you happy</div>
     </div>
   </div>
 </div>
@@ -2250,6 +2273,10 @@ function connectMqttBroker(){
         else if (data.type === 'CHAT' && typeof data.text === 'string'){
         if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
         appendChatLine(data.sender || 'Peer', data.text);
+        } else if (data.type === 'VOICE' && typeof data.audio === 'string'){
+        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
+        appendChatLine(data.sender || 'Peer', '[voice]');
+        playVoiceBase64(data.audio);
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
 } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
@@ -2338,6 +2365,108 @@ function sendChat(){
 }
 chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); sendChat(); } });
 
+const pttBtn = document.getElementById('pttBtn');
+let mediaRecorder = null;
+let audioChunks = [];
+let pttStopTimer = null;
+let pttActive = false;
+
+function playVoiceBase64(dataUrl){
+  try{
+    const audio = new Audio(dataUrl);
+    audio.play().catch(() => {});
+  }catch{}
+}
+
+function blobToDataUrl(blob){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function stopPushToTalk(){
+  if (pttStopTimer){
+    clearTimeout(pttStopTimer);
+    pttStopTimer = null;
+  }
+  pttActive = false;
+  if (pttBtn) pttBtn.classList.remove('recording');
+  if (mediaRecorder && mediaRecorder.state !== 'inactive'){
+    try{ mediaRecorder.stop(); }catch{}
+  }
+}
+
+async function startPushToTalk(e){
+  if (e){
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  if (pttActive) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined'){
+    appendChatLine('System', 'Voice recording is not supported in this browser.');
+    return;
+  }
+
+  pttActive = true;
+  audioChunks = [];
+  if (pttBtn) pttBtn.classList.add('recording');
+
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!pttActive){
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+
+    mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      const chunks = audioChunks;
+      audioChunks = [];
+      mediaRecorder = null;
+
+      if (!chunks.length) return;
+      const blob = new Blob(chunks, { type: mimeType || chunks[0].type || 'audio/webm' });
+      if (blob.size < 200) return;
+
+      const dataUrl = await blobToDataUrl(blob);
+      if (typeof dataUrl === 'string' && dataUrl.length < 350000){
+        appendChatLine(myPeerId, '[voice]');
+        publishMqtt({ type: 'VOICE', audio: dataUrl });
+      } else {
+        appendChatLine('System', 'Voice clip is too long for chat.');
+      }
+    };
+
+    mediaRecorder.start();
+    pttStopTimer = setTimeout(stopPushToTalk, 5000);
+  }catch{
+    stopPushToTalk();
+    appendChatLine('System', 'Microphone access denied.');
+  }
+}
+
+if (pttBtn){
+  pttBtn.addEventListener('pointerdown', startPushToTalk);
+  pttBtn.addEventListener('pointerup', stopPushToTalk);
+  pttBtn.addEventListener('pointercancel', stopPushToTalk);
+  pttBtn.addEventListener('pointerleave', () => {
+    if (pttActive) stopPushToTalk();
+  });
+}
+  
 function applyPeerIdInput(showSavedFlash = false){
   const v = peerIdInput.value.trim();
   if (/^[A-Za-z0-9_\-]{3,12}$/.test(v)){
