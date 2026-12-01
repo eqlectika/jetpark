@@ -1769,7 +1769,7 @@ function markRingMintedForever(idx, ring){
   ring.needsFadeUpdate = false;
   ring.mat.opacity = RING_FADED_OPACITY;
   saveMintedRings();
-  recordTokenDelta(2, 'Route ring', false);
+  recordTokenDelta(1, 'Route ring (1 JP)', false);
 }
 
 const ringGeo = new THREE.SphereGeometry(15, 16, 12);
