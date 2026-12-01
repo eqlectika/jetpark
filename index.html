@@ -209,6 +209,17 @@ canvas{
   border-color:#7dd3fc;
 }
 
+.reset{
+  background:#dc2626;
+  border:1px solid #dc2626;
+  color:#ffffff;
+  border-radius:6px;
+  padding:6px 12px;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+
 .timeframe-bar{
   display:flex;gap:6px;margin-bottom:8px;flex-shrink:0;
 }
@@ -558,7 +569,7 @@ canvas#statsChart:active{cursor:grabbing}
     <p><strong>Stats, Burn &amp; Top:</strong> Tap your token counter to open Stats (candlestick chart, transfers, <code>Burn</code> to climb the <code>Top</code> leaderboard, transaction history, and bank <code>Withdrawal</code>).</p>
     <p><strong>Labels &amp; Reset:</strong> Use <code>Sign</code> in the top bar to toggle bank name tags, and <code>Reset to Default</code> below to clear local data and reload.</p>
     <div style="margin-top:12px">
-      <button id="resetToDefaultBtn" class="act-btn danger" type="button">Reset to Default</button>
+      <button id="resetToDefaultBtn" class="reset" type="button">Reset to Default</button>
     </div>
     <div class="help-footer-logo">
       <a href="../match.html" title="Match">
