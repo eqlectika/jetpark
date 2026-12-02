@@ -1067,6 +1067,47 @@ function queueOutgoingHack(targetName, gainedAmt){
   sess.timer = setTimeout(() => flushOutgoingHack(targetName), HACK_SESSION_IDLE_MS);
 }
 
+const bankAttackSessions = new Map();
+
+function flushBankAttack(bankName){
+  const sess = bankAttackSessions.get(bankName);
+  if (!sess) return;
+  if (sess.timer){
+    clearTimeout(sess.timer);
+    sess.timer = null;
+  }
+  bankAttackSessions.delete(bankName);
+
+  const total = Number(sess.amount.toFixed(2));
+  if (total > 0){
+    const label = sess.ticks > 1
+      ? `Bank attack ${bankName} (${sess.ticks} ticks)`
+      : `Bank attack ${bankName}`;
+    appendExpenseEntry(-total, label);
+    saveEconomy();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+    }
+  }
+}
+
+function queueBankAttack(bankName, takenAmt){
+  const actualDelta = recordTokenDelta(-takenAmt, `Bank attack ${bankName}`, true, true);
+  const lostNow = Math.abs(actualDelta);
+  if (lostNow <= 0) return;
+
+  let sess = bankAttackSessions.get(bankName);
+  if (!sess){
+    sess = { amount: 0, ticks: 0, timer: null };
+    bankAttackSessions.set(bankName, sess);
+  }
+  sess.amount = Number((sess.amount + lostNow).toFixed(2));
+  sess.ticks += 1;
+
+  if (sess.timer) clearTimeout(sess.timer);
+  sess.timer = setTimeout(() => flushBankAttack(bankName), HACK_SESSION_IDLE_MS);
+}
+
 function routeAuthorFee(amount, source){
   const numAmt = Number(amount);
   if (!Number.isFinite(numAmt) || numAmt <= 0) return;
@@ -2547,6 +2588,10 @@ window.addEventListener('pagehide', () => {
     flushOutgoingHack(key);
   }
 
+  for (const key of Array.from(bankAttackSessions.keys())){
+    flushBankAttack(key);
+  }
+
   applyPeerIdInput(false);
   store.set('peer_id', myPeerId);
   saveEconomy();
@@ -3048,11 +3093,22 @@ function refreshBankMesh(bank){
 
 }
 
+function getDownTiltedCameraRay(pitchDownRad, outOrigin, outDir){
+  camera.updateMatrixWorld();
+  camera.getWorldPosition(outOrigin);
+  outDir.set(0, 0, -1);
+  if (pitchDownRad !== 0){
+    outDir.applyAxisAngle(new THREE.Vector3(1, 0, 0), pitchDownRad);
+  }
+  outDir.applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
+}
+  
 function createBankAtCenter(){
   if (tokens < 1) return null;
 
-  const origin = camera.getWorldPosition(new THREE.Vector3());
-  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const origin = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  getDownTiltedCameraRay(-Math.PI * 0.25, origin, dir);
 
   const maxDistance = 16000;
   const step = 25;
@@ -3325,9 +3381,9 @@ function canAffordBankHack(bank){
 
 function findBankInAimCone(){
   if (!banks.length) return null;
-  camera.updateMatrixWorld();
-  const origin = camera.getWorldPosition(_tmpVec4);
-  const forward = _tmpVec3.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_tmpQuat1)).normalize();
+  getDownTiltedCameraRay(-Math.PI * 0.25, _tmpVec4, _tmpVec3);
+  const origin = _tmpVec4;
+  const forward = _tmpVec3;
 
   let bestAffordableBank = null;
   let bestAffordableScore = Infinity;
@@ -3527,8 +3583,8 @@ function updateBanksAttackPlayer(nowMs){
 
   if (totalTokensNearby <= 0) return;
 
-  const remainingCap = Number((BANK_MAX_DRAIN_PER_PLAYER - bankTotalDrainedFromPlayer).toFixed(2));
-  if (remainingCap <= 0) return;
+  bankTotalDrainedFromPlayer = 0;
+  const remainingCap = BANK_MAX_DRAIN_PER_PLAYER;
 
   lastBankAttackMs = nowMs;
   const baseAttackPerTick = Math.min(remainingCap, tokens);
@@ -3546,8 +3602,9 @@ function updateBanksAttackPlayer(nowMs){
     const desiredDmg = Math.min(rawDmg, leftInCap);
     if (desiredDmg <= 0) continue;
 
-    const actualTaken = Math.abs(recordTokenDelta(-desiredDmg, `Bank attack ${item.bank.name}`, true));
+    const actualTaken = Math.abs(recordTokenDelta(-desiredDmg, `Bank attack ${item.bank.name}`, true, true));
     if (actualTaken > 0){
+      queueBankAttack(item.bank.name, actualTaken);
       drainedThisTick = Number((drainedThisTick + actualTaken).toFixed(2));
       bankTotalDrainedFromPlayer = Number((bankTotalDrainedFromPlayer + actualTaken).toFixed(2));
       item.bank.tokens = Number((Number(item.bank.tokens || 0) + actualTaken).toFixed(2));
