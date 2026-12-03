@@ -3371,8 +3371,17 @@ function getBankWorldPosition(bank, outVec){
   const r = Number(bank.surfaceR || PLANET_RADIUS);
   return outVec.copy(dir).multiplyScalar(r);
 }
+function isBankInsidePlanet(bank){
+  if (!bank) return false;
+  if (bank.side === -1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R){
+    return true;
+  }
+  getBankWorldPosition(bank, _tmpVec3);
+  return _tmpVec3.length() < PLANET_BOUNDARY_R;
+}
 
 function canAffordBankHack(bank){
+  if (isBankInsidePlanet(bank)) return false;
   const bankDeposit = Number(bank.tokens || 0);
   if (bankDeposit <= 0) return false;
   const entryCost = Number((bankDeposit * BANK_HACK_ENTRY_RATE).toFixed(2));
@@ -3388,9 +3397,12 @@ function findBankInAimCone(){
   let bestAffordableBank = null;
   let bestAffordableScore = Infinity;
 
-for (const bank of banks){
+  for (const bank of banks){
     if (bank.owner === myPeerId) continue;
-    if (!canAffordBankHack(bank)) continue;    getBankWorldPosition(bank, _tmpVec1);
+    if (isBankInsidePlanet(bank)) continue;
+    if (!canAffordBankHack(bank)) continue;
+  
+  getBankWorldPosition(bank, _tmpVec1);
     _tmpVec1.sub(origin);
     const dist = _tmpVec1.length();
     if (dist < 0.001 || dist > BANK_AIM_RANGE) continue;
@@ -3472,7 +3484,9 @@ function flushHackSession(){
 function startBankHack(bank){
   if (hackSession || !bank) return;
   if (bank.owner === myPeerId) return;
-  if (!isPlayerOutsideBoundary(player.position)) return;  const bankDeposit = Number(bank.tokens || 0);
+  if (!isPlayerOutsideBoundary(player.position)) return;
+  if (isBankInsidePlanet(bank)) return;
+  const bankDeposit = Number(bank.tokens || 0);
   if (bankDeposit <= 0) return;
 
   const entryCostTarget = Number((bankDeposit * BANK_HACK_ENTRY_RATE).toFixed(2));
@@ -3495,7 +3509,7 @@ function startBankHack(bank){
     const currentBank = banks.find(b => b.id === s.bank.id) || s.bank;
     s.bank = currentBank;
 
-    if (!isPlayerOutsideBoundary(player.position)){
+    if (!isPlayerOutsideBoundary(player.position) || isBankInsidePlanet(currentBank)){
       flushHackSession();
       return;
     }
