@@ -438,6 +438,7 @@ canvas#statsChart:active{cursor:grabbing}
   color:#fbbf24;
   white-space:nowrap;
 }
+
 #centerCrosshair{
   position:fixed;
   left:50%;
@@ -453,21 +454,49 @@ canvas#statsChart:active{cursor:grabbing}
 #centerCrosshair::after{
   content:"";
   position:absolute;
-  background:rgba(255,255,255,0.5);
+  background:#ffffff;
 }
 #centerCrosshair::before{
-  left:29.5px;
+  left:29px;
   top:0;
-  width:1px;
+  width:2px;
   height:60px;
 }
 #centerCrosshair::after{
-  top:29.5px;
+  top:29px;
   left:0;
-  height:1px;
+  height:2px;
   width:60px;
 }
 
+#buildCrosshair{
+  position:fixed;
+  left:50%;
+  top:0;
+  width:42px;
+  height:42px;
+  margin-left:-21px;
+  z-index:31;
+  pointer-events:none;
+}
+#buildCrosshair::before,
+#buildCrosshair::after{
+  content:"";
+  position:absolute;
+  background:rgba(250,204,21,0.9);
+}
+#buildCrosshair::before{
+  left:20.5px;
+  top:0;
+  width:1px;
+  height:42px;
+}
+#buildCrosshair::after{
+  top:20.5px;
+  left:0;
+  height:1px;
+  width:42px;
+}
 </style>
 </head>
 <body>
@@ -518,7 +547,8 @@ canvas#statsChart:active{cursor:grabbing}
 
 <div id="peerLabelsLayer"></div>
 <div id="centerCrosshair" aria-hidden="true"></div>
-<div id="chatFeed"></div>
+<div id="buildCrosshair" aria-hidden="true"></div>
+  <div id="chatFeed"></div>
 <div class="bottom-bar">
   <div class="chat-dock">
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
@@ -1134,6 +1164,16 @@ const chatFeed = document.getElementById('chatFeed');
 const chatInput = document.getElementById('chatInput');
 const peerLabelsLayer = document.getElementById('peerLabelsLayer');
 const reticleWrapEl = document.getElementById('reticleWrap');
+const BUILD_RAY_PITCH_RAD = THREE.MathUtils.degToRad(15);
+const buildCrosshairEl = document.getElementById('buildCrosshair');
+
+function updateBuildCrosshairPosition(){
+  if (!buildCrosshairEl) return;
+  const halfFovRad = THREE.MathUtils.degToRad((camera.fov || 75) * 0.5);
+  const ndcY = Math.tan(-BUILD_RAY_PITCH_RAD) / Math.tan(halfFovRad);
+  const topPx = (0.5 - ndcY * 0.5) * window.innerHeight - 21;
+  buildCrosshairEl.style.top = `${topPx.toFixed(1)}px`;
+}
 const attackBtn = document.getElementById('attackBtn');
 const reticleModeTag = document.getElementById('reticleModeTag');
 const buildMenu = document.getElementById('buildMenu');
@@ -1300,7 +1340,9 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  updateBuildCrosshairPosition();
 });
+updateBuildCrosshairPosition();
 
 scene.add(new THREE.AmbientLight(0x8899b4, 0.9));
 const sunLight = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -3128,7 +3170,7 @@ function getDownTiltedCameraRay(pitchDownRad, outOrigin, outDir){
   camera.getWorldPosition(outOrigin);
   outDir.set(0, 0, -1);
   if (pitchDownRad !== 0){
-    outDir.applyAxisAngle(new THREE.Vector3(1, 0, 0), pitchDownRad);
+    outDir.applyAxisAngle(new THREE.Vector3(1, 0, 0), -pitchDownRad);
   }
   outDir.applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
 }
@@ -3138,8 +3180,7 @@ function createBankAtCenter(){
 
   const origin = new THREE.Vector3();
   const dir = new THREE.Vector3();
-  getDownTiltedCameraRay(-Math.PI * 0.25, origin, dir);
-
+getDownTiltedCameraRay(BUILD_RAY_PITCH_RAD, origin, dir);
   const maxDistance = 16000;
   const step = 25;
   let prevDistFromCenter = origin.length() - PLANET_RADIUS;
@@ -3423,7 +3464,7 @@ function canAffordBankHack(bank){
 
 function findBankInAimCone(){
   if (!banks.length) return null;
-  getDownTiltedCameraRay(-Math.PI * 0.25, _tmpVec4, _tmpVec3);
+getDownTiltedCameraRay(BUILD_RAY_PITCH_RAD, _tmpVec4, _tmpVec3);
   const origin = _tmpVec4;
   const forward = _tmpVec3.clone();
 
