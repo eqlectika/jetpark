@@ -601,7 +601,7 @@ canvas#statsChart:active{cursor:grabbing}
     <p><strong>Desktop Controls:</strong> Use Arrow keys (<code>←</code> <code>↑</code> <code>↓</code> <code>→</code>) or hold left mouse button and drag to tilt; hold <code>Space</code> for forward thrust (double-tap <code>Space</code> for boost) or <code>B</code> for reverse thrust</p>
     <p><strong>Auto-Hack:</strong> Colored spheres in your aim cone and range are collected inside anywhere and other players hacked only outside automatically</p>
     <p><strong>Build Banks:</strong> Long-press mode dial circle to build a bank at screen center inside and outside (1JP per tick). Tap it to switch mode: Sky/Flat/Cube</p>
-    <p><strong>Hack Banks:</strong> Aim at any bank outside and long-press the mode dial circle to pay 0.05JP per tick to the bank up to 5% of its pool before draining 0.1JP per tick. Caution: Nearby banks and looking at you players also drain you up to 0.01JP per tick</p>
+    <p><strong>Hack Banks:</strong> Aim at any bank outside and long-press the mode dial circle to pay 0.05JP per tick to the bank up to 5% of its pool before draining 0.1JP per tick. Caution: Nearby outer banks and looking at you players outside also drain you up to 0.01JP per tick</p>
     <p><strong>Inside the planet, the space is completely safe</strong></p>
 
     <p><strong>Free Flight &amp; Gravity:</strong> Fly in any direction indefinitely. Gravity is zero at the planet center and zero at the matching outer height</p>
@@ -3562,11 +3562,16 @@ function startBankHack(bank){
 function updateBanksAttackPlayer(nowMs){
   if (nowMs - lastBankAttackMs < BANK_TICK_MS) return;
   if (!banks.length || tokens <= 0) return;
+  if (!isPlayerOutsideBoundary(player.position)){
+    bankTotalDrainedFromPlayer = 0;
+    return;
+  }
 
   const nearbyBanks = [];
   let totalTokensNearby = 0;
 
   for (const bank of banks){
+    if (bank.side === -1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R) continue;
     getBankWorldPosition(bank, _tmpVec3);
     const dist = player.position.distanceTo(_tmpVec3);
     if (dist <= BANK_HACK_RANGE){
