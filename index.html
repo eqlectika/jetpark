@@ -2119,9 +2119,17 @@ function mergeRemoteBanks(remoteList, senderName = null){
       changed = true;
     } else {
       const cur = banks[existingIdx];
-      if (cleanBank.tokens !== cur.tokens || cleanBank.mode !== cur.mode || cleanBank.owner !== cur.owner){
-        banks[existingIdx] = cleanBank;
-        refreshBankMesh(cleanBank);
+      const curTs = Number(cur.ts || 0);
+      const incomingTs = Number(cleanBank.ts || 0);
+      const isStaleTokens = incomingTs < curTs && Number(cleanBank.tokens) > Number(cur.tokens);
+      const effectiveTokens = isStaleTokens ? cur.tokens : cleanBank.tokens;
+      const mergedBank = Object.assign({}, cleanBank, {
+        tokens: effectiveTokens,
+        ts: Math.max(curTs, incomingTs)
+      });
+      if (mergedBank.tokens !== cur.tokens || mergedBank.mode !== cur.mode || mergedBank.owner !== cur.owner){
+        banks[existingIdx] = mergedBank;
+        refreshBankMesh(mergedBank);
         changed = true;
       }
     }
@@ -2325,6 +2333,28 @@ function connectMqttBroker(){
         publishCurrentState(true);
         publishBanksSync(true);
         flushMqttOutbox();
+    } else if (data.type === 'BANK_HACK_DRAIN' && typeof data.bankId === 'string'){
+        const targetBank = banks.find(b => b.id === data.bankId);
+        const drainAmt = Math.max(0, Number(data.amount || 0));
+        if (targetBank && drainAmt > 0){
+          const nextTok = Number.isFinite(Number(data.nextTokens))
+            ? Math.max(0, Math.min(Number(targetBank.tokens || 0), Number(data.nextTokens)))
+            : Math.max(0, Number((Number(targetBank.tokens || 0) - drainAmt).toFixed(2)));
+          targetBank.tokens = nextTok;
+          targetBank.ts = Number(data.ts || Date.now());
+          if (nextTok <= 0){
+            removeBankById(targetBank.id, targetBank.owner === myPeerId);
+          } else {
+            saveBanks();
+            refreshBankMesh(targetBank);
+          }
+          if (targetBank.owner === myPeerId && nextTok > 0){
+            publishBanksSync(true);
+          }
+          if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
+            renderBanksTable();
+          }
+        }
       } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
         if (removeBankById(data.bankId, false)){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
@@ -3548,6 +3578,15 @@ function startBankHack(bank){
     const stealAmt = Math.min(BANK_HACK_DRAIN_STEP, availableInBank);
     const nextBankTokens = Number((availableInBank - stealAmt).toFixed(2));
     currentBank.tokens = nextBankTokens;
+    currentBank.ts = Date.now();
+
+    publishMqtt({
+      type: 'BANK_HACK_DRAIN',
+      bankId: currentBank.id,
+      owner: currentBank.owner,
+      amount: stealAmt,
+      nextTokens: nextBankTokens
+    }, { queueWhenAlone: true });
 
     const gained = recordTokenDelta(stealAmt, `Hack bank ${currentBank.name}`, false, true);
     if (gained > 0){
