@@ -3777,9 +3777,13 @@ function drawChart(){
   const candles = getFilteredSeries();
   const highs = candles.map(c => Number.isFinite(c.h) ? c.h : (c.c ?? c.val ?? tokens));
   const lows = candles.map(c => Number.isFinite(c.l) ? c.l : (c.c ?? c.val ?? tokens));
-  const maxV = Math.max(10, ...highs);
-  const minV = Math.min(0, ...lows);
-  const span = Math.max(1, maxV - minV);
+  const rawMax = Math.max(...highs);
+  const rawMin = Math.min(...lows);
+  const rawRange = rawMax - rawMin;
+  const padVal = rawRange > 0 ? rawRange * 0.12 : Math.max(0.5, Math.abs(rawMax) * 0.05);
+  const maxV = rawMax + padVal;
+  const minV = Math.max(0, rawMin - padVal);
+  const span = Math.max(0.01, maxV - minV);
 
   const padL = 16;
   const padR = 16;
