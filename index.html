@@ -3406,8 +3406,11 @@ function isBankInsidePlanet(bank){
   if (bank.side === -1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R){
     return true;
   }
-  getBankWorldPosition(bank, _tmpVec3);
-  return _tmpVec3.length() < PLANET_BOUNDARY_R;
+  const dir = Array.isArray(bank.dir) && bank.dir.length === 3
+    ? _tmpVec2.set(bank.dir[0], bank.dir[1], bank.dir[2]).normalize()
+    : _tmpVec2.set(1, 0, 0);
+  const r = Number(bank.surfaceR || PLANET_RADIUS);
+  return dir.multiplyScalar(r).length() < PLANET_BOUNDARY_R;
 }
 
 function canAffordBankHack(bank){
@@ -3422,7 +3425,7 @@ function findBankInAimCone(){
   if (!banks.length) return null;
   getDownTiltedCameraRay(-Math.PI * 0.25, _tmpVec4, _tmpVec3);
   const origin = _tmpVec4;
-  const forward = _tmpVec3;
+  const forward = _tmpVec3.clone();
 
   let bestAffordableBank = null;
   let bestAffordableScore = Infinity;
