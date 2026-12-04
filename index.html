@@ -703,7 +703,8 @@ const RING_FADED_OPACITY = 0.14;
 const RING_COOLDOWN_MS = 30000;
 const AUTO_HACK_INTERVAL = 850;
 const AUTO_PEER_RANGE = 350;
-const AUTO_PEER_COS = 0.78;const AUTO_RING_RANGE = 450;
+const AUTO_PEER_COS = 0.78;
+const AUTO_RING_RANGE = 800;
 const AUTO_RING_COS = 0.88;
 
 const BANK_TICK_MS = 850;
@@ -1913,6 +1914,7 @@ function markRingMintedForever(idx, ring){
 const ringGeo = new THREE.SphereGeometry(15, 16, 12);
 
 const ringBands = [
+  // Ближние к поверхности слои (снаружи и внутри)
   { side: 1, rOffset: 38, latSteps: 7, lonSteps: 12 },
   { side: -1, rOffset: 38, latSteps: 7, lonSteps: 12 },
   { side: 1, rOffset: 135, latSteps: 6, lonSteps: 10 },
@@ -1920,8 +1922,23 @@ const ringBands = [
   { side: 1, rOffset: 260, latSteps: 5, lonSteps: 10 },
   { side: -1, rOffset: 260, latSteps: 5, lonSteps: 10 },
   { side: 1, rOffset: 440, latSteps: 4, lonSteps: 8 },
-  { side: -1, rOffset: 440, latSteps: 4, lonSteps: 8 }
+  { side: -1, rOffset: 440, latSteps: 4, lonSteps: 8 },
+
+  // Дополнительные слои ближе к центру планеты (r = 7800 - rOffset)
+  { side: -1, rOffset: 1200, latSteps: 5, lonSteps: 10 }, // r = 6600
+  { side: -1, rOffset: 2600, latSteps: 5, lonSteps: 9 },  // r = 5200
+  { side: -1, rOffset: 4200, latSteps: 4, lonSteps: 8 },  // r = 3600
+  { side: -1, rOffset: 5800, latSteps: 3, lonSteps: 6 },  // r = 2000
+  { side: -1, rOffset: 7000, latSteps: 2, lonSteps: 5 },  // r = 800 (около центра)
+
+  // Дополнительные слои дальше в космосе (r = 7800 + rOffset)
+  { side: 1, rOffset: 900, latSteps: 5, lonSteps: 10 },   // r = 8700
+  { side: 1, rOffset: 1500, latSteps: 5, lonSteps: 10 },  // r = 9300 (зона невесомости)
+  { side: 1, rOffset: 2400, latSteps: 4, lonSteps: 8 },   // r = 10200
+  { side: 1, rOffset: 3500, latSteps: 4, lonSteps: 8 },   // r = 11300
+  { side: 1, rOffset: 4800, latSteps: 3, lonSteps: 6 }    // r = 12600
 ];
+
 
 let ringIdxCounter = 0;
 ringBands.forEach((band) => {
