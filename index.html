@@ -3879,10 +3879,6 @@ function updateCentralCrystal(nowMs, dt){
   _corePosTarget.set(0, 0, 0);
   coreCrystalGroup.position.lerp(_corePosTarget, 1 - Math.exp(-4.0 * dt));
 
-
-  coreCrystalMesh.rotation.y += 0.18 * dt;
-  coreCrystalEdges.rotation.y += 0.18 * dt;
-
   // 2. Проверка попадания игрока в центральный кристалл
   const insideNow = isPositionInsideCoreCrystal(player.position);
   if (insideNow && !wasInsideCoreCrystal){
