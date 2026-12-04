@@ -4095,8 +4095,9 @@ function renderBanksTable(){
     const row = document.createElement('div');
     row.className = 'hist-item' + (selectedBankIds.has(bank.id) ? ' sel' : '');
 
+    let cb = null;
     if (isMine){
-      const cb = document.createElement('input');
+      cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = selectedBankIds.has(bank.id);
       cb.addEventListener('change', () => {
@@ -4105,14 +4106,7 @@ function renderBanksTable(){
         row.classList.toggle('sel', cb.checked);
         syncBanksButtonsState();
       });
-      row.appendChild(cb);
     }
-
-    row.appendChild(nameSpan);
-    row.appendChild(ownerSpan);
-    row.appendChild(modeSpan);
-    row.appendChild(tokensSpan);
-
 
     const nameSpan = document.createElement('span');
     nameSpan.style.color = '#' + bank.color.toString(16).padStart(6, '0');
@@ -4131,7 +4125,14 @@ function renderBanksTable(){
     tokensSpan.className = 'hist-amount in';
     tokensSpan.textContent = bank.tokens + '⭕️';
 
+    if (cb) row.appendChild(cb);
+    row.appendChild(nameSpan);
+    row.appendChild(ownerSpan);
+    row.appendChild(modeSpan);
+    row.appendChild(tokensSpan);
+
     banksListEl.appendChild(row);
+
   });
   syncBanksButtonsState();
 }
