@@ -1239,17 +1239,46 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0a12);
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 24000);
 
+function getRandomNearZeroGravitySpawn(minOffsetAboveZeroG = 10, maxOffsetAboveZeroG = 150){
+  // Равномерная случайная точка на единичной сфере
+  const u = Math.random();
+  const v = Math.random();
+  const theta = u * 2.0 * Math.PI;
+  const phi = Math.acos(2.0 * v - 1.0);
+
+  const dir = new THREE.Vector3(
+    Math.sin(phi) * Math.cos(theta),
+    Math.cos(phi),
+    Math.sin(phi) * Math.sin(theta)
+  ).normalize();
+
+  // Старт сразу за OUTER_ZERO_GRAVITY_RADIUS (PLANET_RADIUS + 1200)
+  const spawnRadius = PLANET_RADIUS + 1200 + minOffsetAboveZeroG + Math.random() * (maxOffsetAboveZeroG - minOffsetAboveZeroG);
+
+  return {
+    dir,
+    position: dir.clone().multiplyScalar(spawnRadius)
+  };
+}
+
 const player = new THREE.Group();
-const outDir = new THREE.Vector3(0.7071, 0.7071, 0).normalize();
+const spawn = getRandomNearZeroGravitySpawn(10, 150);
+player.position.copy(spawn.position);
 
-// Старт снаружи, на внешней поверхности воды
-const startRadius = PLANET_RADIUS + WATER_OUTER_OFFSET + 2.0; // +2 — зазор над водой
-player.position.copy(outDir).multiplyScalar(startRadius);
-
-const upOutward = outDir.clone(); // уже единичный
-player.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), upOutward);
+// Поворачиваем локальную ось -Z игрока (направление взгляда камеры) на центр планеты (0, 0, 0)
+const toPlanetDir = spawn.dir.clone().negate().normalize();
+const upRef = Math.abs(toPlanetDir.y) > 0.999
+  ? new THREE.Vector3(0, 0, 1)
+  : new THREE.Vector3(0, 1, 0);
+const lookAtPlanetMat = new THREE.Matrix4().lookAt(
+  player.position,
+  new THREE.Vector3(0, 0, 0),
+  upRef
+);
+player.quaternion.setFromRotationMatrix(lookAtPlanetMat);
 
 scene.add(player);
+camera.position.set(0, 0, 0);
 camera.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
 player.add(camera);
 
