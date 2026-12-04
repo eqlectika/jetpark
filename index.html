@@ -3796,7 +3796,7 @@ rebuildAllBanks();
 /* =========================================================
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
-const CORE_CRYSTAL_BASE_RADIUS = 140;
+const CORE_CRYSTAL_BASE_RADIUS = 260; 
 const CORE_CRYSTAL_MAX_SCALE = 4.5;
 const CORE_POOL_SYNC_MS = 1200;
 
@@ -3874,9 +3874,9 @@ function updateCentralCrystal(nowMs, dt){
   coreCrystalGroup.scale.lerp(_coreScaleTarget, 1 - Math.exp(-2.0 * dt));
 
   // Смещаем центр кристалла немного в сторону роста, чтобы вытянутый шпиль тянулся к банкам
-  const shiftDist = (stretchAxis - 1.0) * CORE_CRYSTAL_BASE_RADIUS * 0.45;
-  _corePosTarget.copy(_coreTargetDir).multiplyScalar(shiftDist);
-  coreCrystalGroup.position.lerp(_corePosTarget, 1 - Math.exp(-2.0 * dt));
+  _corePosTarget.set(0, 0, 0);
+  coreCrystalGroup.position.lerp(_corePosTarget, 1 - Math.exp(-4.0 * dt));
+
 
   coreCrystalMesh.rotation.y += 0.18 * dt;
   coreCrystalEdges.rotation.y += 0.18 * dt;
@@ -4620,7 +4620,7 @@ function animate(){
   player.quaternion.multiply(_tmpQuat1);
 
   const inCoreCrystal = isPositionInsideCoreCrystal(player.position);
-  const thrustScale = inCoreCrystal ? 0.28 : (inWater ? WATER_THRUST_FACTOR : 1.0);
+  const thrustScale = inCoreCrystal ? 0.85 : (inWater ? WATER_THRUST_FACTOR : 1.0);
 
   let signedThrust = 0;
   if (keys['Space']){
@@ -4643,7 +4643,8 @@ function animate(){
   computeGravity(player.position, inWater, _gravityVec);
   applyPendulumSelfLeveling(hasControlInput, _gravityVec);
   velocity.add(_gravityVec);
-  velocity.multiplyScalar(inCoreCrystal ? 0.88 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE)); 
+  velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
+
   player.position.add(velocity);
 
   if (!hasControlInput){
