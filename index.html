@@ -537,7 +537,7 @@ canvas#statsChart:active{cursor:grabbing}
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
     <button id="pttBtn" class="ptt-btn" type="button" title="Hold to talk">PTT</button>
   </div>
-  <div class="token-dock" id="tokenCounterDock">⭕️ <span id="tokenBalanceEl">100</span> JP</div>
+  <div class="token-dock" id="tokenCounterDock"><span id="tokenBalanceEl">100</span> JP</div>
 </div>
 
 <div class="modal-overlay" id="statsModal">
@@ -4123,7 +4123,7 @@ function renderBanksTable(){
 
     const tokensSpan = document.createElement('span');
     tokensSpan.className = 'hist-amount in';
-    tokensSpan.textContent = bank.tokens + '⭕️';
+    tokensSpan.textContent = bank.tokens + '';
 
     if (cb) row.appendChild(cb);
     row.appendChild(nameSpan);
@@ -4273,7 +4273,7 @@ function renderTopMvpList(){
     const burnedEl = document.createElement('span');
     burnedEl.className = 'mvp-burned';
     const formattedBurned = Number.isInteger(entry.burned) ? entry.burned : entry.burned.toFixed(2);
-    burnedEl.textContent = `${formattedBurned} ⭕️`;
+    burnedEl.textContent = `${formattedBurned}`;
 
     row.appendChild(left);
     row.appendChild(burnedEl);
