@@ -4095,17 +4095,24 @@ function renderBanksTable(){
     const row = document.createElement('div');
     row.className = 'hist-item' + (selectedBankIds.has(bank.id) ? ' sel' : '');
 
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = selectedBankIds.has(bank.id);
-    cb.disabled = !isMine;
-    if (!isMine) cb.title = 'Only your banks can be withdrawn';
-    cb.addEventListener('change', () => {
-      if (cb.checked) selectedBankIds.add(bank.id);
-      else selectedBankIds.delete(bank.id);
-      row.classList.toggle('sel', cb.checked);
-      syncBanksButtonsState();
-    });
+    if (isMine){
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selectedBankIds.has(bank.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedBankIds.add(bank.id);
+        else selectedBankIds.delete(bank.id);
+        row.classList.toggle('sel', cb.checked);
+        syncBanksButtonsState();
+      });
+      row.appendChild(cb);
+    }
+
+    row.appendChild(nameSpan);
+    row.appendChild(ownerSpan);
+    row.appendChild(modeSpan);
+    row.appendChild(tokensSpan);
+
 
     const nameSpan = document.createElement('span');
     nameSpan.style.color = '#' + bank.color.toString(16).padStart(6, '0');
@@ -4124,11 +4131,6 @@ function renderBanksTable(){
     tokensSpan.className = 'hist-amount in';
     tokensSpan.textContent = bank.tokens + '⭕️';
 
-    row.appendChild(cb);
-    row.appendChild(nameSpan);
-    row.appendChild(ownerSpan);
-    row.appendChild(modeSpan);
-    row.appendChild(tokensSpan);
     banksListEl.appendChild(row);
   });
   syncBanksButtonsState();
