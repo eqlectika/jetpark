@@ -1263,20 +1263,28 @@ const player = new THREE.Group();
 const spawn = getRandomNearZeroGravitySpawn(10, 150);
 player.position.copy(spawn.position);
 
-const aimUpOffset = 550;
-const aimTarget = spawn.dir.clone().multiplyScalar(aimUpOffset);
-
-const viewDir = aimTarget.clone().sub(player.position).normalize();
-const upRef = Math.abs(viewDir.y) > 0.999
+const toCenterDir = spawn.dir.clone().negate().normalize();
+const worldUpRef = Math.abs(toCenterDir.y) > 0.999
   ? new THREE.Vector3(0, 0, 1)
   : new THREE.Vector3(0, 1, 0);
+
+// Вектор «вправо» и перпендикулярный ему вектор «вверх» в плоскости, перпендикулярной взгляду на центр
+const rightAxis = new THREE.Vector3().crossVectors(toCenterDir, worldUpRef).normalize();
+const screenUpAxis = new THREE.Vector3().crossVectors(rightAxis, toCenterDir).normalize();
+
+// При расстоянии игрока ~9010..9150 от центра и радиусе планеты 7800
+// верхний край планеты виден под углом ~asin(7800 / 9080) ≈ 59.2° от направления на центр.
+// Смещение вдоль screenUpAxis поднимает взгляд к верхнему краю и выше него.
+const aimUpOffset = 13500;
+const aimTarget = new THREE.Vector3(0, 0, 0).addScaledVector(screenUpAxis, aimUpOffset);
 
 const lookAtMat = new THREE.Matrix4().lookAt(
   player.position,
   aimTarget,
-  upRef
+  screenUpAxis
 );
 player.quaternion.setFromRotationMatrix(lookAtMat);
+
 
 scene.add(player);
 camera.position.set(0, 0, 0);
