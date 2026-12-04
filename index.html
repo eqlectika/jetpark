@@ -1128,7 +1128,7 @@ function routeAuthorFee(amount, source){
   if (!Number.isFinite(numAmt) || numAmt <= 0) return;
   const rounded = Number(numAmt.toFixed(2));
   if (myPeerId === AUTHOR_ID){
-    recordTokenDelta(rounded, `Author share (${source})`, false);
+    recordTokenDelta(rounded, `Gravity share (${source})`, false);
     return;
   }
   publishMqtt({
