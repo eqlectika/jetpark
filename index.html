@@ -1240,7 +1240,6 @@ scene.background = new THREE.Color(0x0a0a12);
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 24000);
 
 function getRandomNearZeroGravitySpawn(minOffsetAboveZeroG = 10, maxOffsetAboveZeroG = 150){
-  // Равномерная случайная точка на единичной сфере
   const u = Math.random();
   const v = Math.random();
   const theta = u * 2.0 * Math.PI;
@@ -1252,7 +1251,6 @@ function getRandomNearZeroGravitySpawn(minOffsetAboveZeroG = 10, maxOffsetAboveZ
     Math.sin(phi) * Math.sin(theta)
   ).normalize();
 
-  // Старт сразу за OUTER_ZERO_GRAVITY_RADIUS (PLANET_RADIUS + 1200)
   const spawnRadius = PLANET_RADIUS + 1200 + minOffsetAboveZeroG + Math.random() * (maxOffsetAboveZeroG - minOffsetAboveZeroG);
 
   return {
@@ -1265,22 +1263,26 @@ const player = new THREE.Group();
 const spawn = getRandomNearZeroGravitySpawn(10, 150);
 player.position.copy(spawn.position);
 
-// Поворачиваем локальную ось -Z игрока (направление взгляда камеры) на центр планеты (0, 0, 0)
-const toPlanetDir = spawn.dir.clone().negate().normalize();
-const upRef = Math.abs(toPlanetDir.y) > 0.999
+const aimUpOffset = 550;
+const aimTarget = spawn.dir.clone().multiplyScalar(aimUpOffset);
+
+const viewDir = aimTarget.clone().sub(player.position).normalize();
+const upRef = Math.abs(viewDir.y) > 0.999
   ? new THREE.Vector3(0, 0, 1)
   : new THREE.Vector3(0, 1, 0);
-const lookAtPlanetMat = new THREE.Matrix4().lookAt(
+
+const lookAtMat = new THREE.Matrix4().lookAt(
   player.position,
-  new THREE.Vector3(0, 0, 0),
+  aimTarget,
   upRef
 );
-player.quaternion.setFromRotationMatrix(lookAtPlanetMat);
+player.quaternion.setFromRotationMatrix(lookAtMat);
 
 scene.add(player);
 camera.position.set(0, 0, 0);
 camera.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
 player.add(camera);
+
 
 const cameraGuardShellRadius = 2.6;
 
