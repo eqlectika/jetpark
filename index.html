@@ -2502,7 +2502,19 @@ function connectMqttBroker(){
         if (shareAmt > 0){
           recordTokenDelta(shareAmt, `Transfer fee from ${data.from || data.sender || 'peer'}`, false);
         }
+      
+      
+            } else if (data.type === 'CORE_POOL_SHARE' && Array.isArray(data.members)){
+        const myEntry = data.members.find(m => m && m.sid === clientId);
+        if (myEntry && Number.isFinite(Number(myEntry.equalTokens))){
+          const targetTokens = Math.max(0, Number(Number(myEntry.equalTokens).toFixed(2)));
+          const diff = Number((targetTokens - tokens).toFixed(2));
+          if (Math.abs(diff) >= 0.01){
+            recordTokenDelta(diff, 'Central crystal share', diff < 0);
+          }
+        }
       }
+
 
     });
   }catch{}
@@ -3782,6 +3794,129 @@ function rebuildAllBanks(){
 rebuildAllBanks();
 
 /* =========================================================
+   CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
+   ========================================================= */
+const CORE_CRYSTAL_BASE_RADIUS = 140;
+const CORE_CRYSTAL_MAX_SCALE = 4.5;
+const CORE_POOL_SYNC_MS = 1200;
+
+const coreCrystalGroup = new THREE.Group();
+coreCrystalGroup.position.set(0, 0, 0);
+scene.add(coreCrystalGroup);
+
+// Внутреннее светящееся ядро + каркасная кристаллическая оболочка в стиле index.html
+const coreCrystalGeo = new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 1);
+const coreCrystalMat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  wireframe: true,
+  transparent: true,
+  opacity: 0.35
+});
+const coreCrystalMesh = new THREE.Mesh(coreCrystalGeo, coreCrystalMat);
+const coreCrystalEdges = new THREE.LineSegments(
+  new THREE.EdgesGeometry(coreCrystalGeo),
+  new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.75 })
+);
+coreCrystalGroup.add(coreCrystalMesh, coreCrystalEdges);
+
+let lastCorePoolSyncMs = 0;
+let wasInsideCoreCrystal = false;
+const _coreTargetDir = new THREE.Vector3(0, 1, 0);
+const _coreQuatTarget = new THREE.Quaternion();
+const _coreScaleTarget = new THREE.Vector3(1, 1, 1);
+const _corePosTarget = new THREE.Vector3(0, 0, 0);
+
+// Вычисляет направление в сторону наибольшего скопления банков (с учётом их количества и депозитов)
+function computeBanksGrowthVector(outDir){
+  outDir.set(0, 0, 0);
+  if (!banks.length){
+    outDir.set(0, 1, 0);
+    return 0;
+  }
+  for (let i = 0; i < banks.length; i++){
+    const b = banks[i];
+    if (!Array.isArray(b.dir) || b.dir.length !== 3) continue;
+    const weight = 1 + Math.max(0, Number(b.tokens || 0)) * 0.1;
+    outDir.x += Number(b.dir[0]) * weight;
+    outDir.y += Number(b.dir[1]) * weight;
+    outDir.z += Number(b.dir[2]) * weight;
+  }
+  const len = outDir.length();
+  if (len < 0.0001){
+    outDir.set(0, 1, 0);
+    return 0;
+  }
+  outDir.divideScalar(len);
+  return len;
+}
+
+function getEffectiveCoreCrystalRadius(){
+  return CORE_CRYSTAL_BASE_RADIUS * Math.max(coreCrystalGroup.scale.x, coreCrystalGroup.scale.y);
+}
+
+function isPositionInsideCoreCrystal(pos){
+  const r = getEffectiveCoreCrystalRadius();
+  return pos.distanceToSquared(coreCrystalGroup.position) <= r * r;
+}
+
+function updateCentralCrystal(nowMs, dt){
+  // 1. Рост и вытягивание кристалла в сторону, где больше банков
+  const totalBankWeight = computeBanksGrowthVector(_coreTargetDir);
+  const growthFactor = Math.min(1, totalBankWeight / 25); // плавный выход на максимум при ~25 единицах веса банков
+
+  const stretchAxis = 1.0 + growthFactor * (CORE_CRYSTAL_MAX_SCALE - 1.0);
+  const widthAxis = 1.0 + growthFactor * 1.1;
+
+  _coreQuatTarget.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _coreTargetDir);
+  coreCrystalGroup.quaternion.slerp(_coreQuatTarget, 1 - Math.exp(-2.0 * dt));
+
+  _coreScaleTarget.set(widthAxis, stretchAxis, widthAxis);
+  coreCrystalGroup.scale.lerp(_coreScaleTarget, 1 - Math.exp(-2.0 * dt));
+
+  // Смещаем центр кристалла немного в сторону роста, чтобы вытянутый шпиль тянулся к банкам
+  const shiftDist = (stretchAxis - 1.0) * CORE_CRYSTAL_BASE_RADIUS * 0.45;
+  _corePosTarget.copy(_coreTargetDir).multiplyScalar(shiftDist);
+  coreCrystalGroup.position.lerp(_corePosTarget, 1 - Math.exp(-2.0 * dt));
+
+  coreCrystalMesh.rotation.y += 0.18 * dt;
+  coreCrystalEdges.rotation.y += 0.18 * dt;
+
+  // 2. Проверка попадания игрока в центральный кристалл
+  const insideNow = isPositionInsideCoreCrystal(player.position);
+  if (insideNow && !wasInsideCoreCrystal){
+    appendChatLine('System', 'Entered Central Crystal: tokens shared equally inside.');
+  }
+  wasInsideCoreCrystal = insideNow;
+
+  if (!insideNow) return;
+
+  // 3. Делёж токенов поровну между всеми пирами, кто сейчас внутри кристалла
+  if (nowMs - lastCorePoolSyncMs < CORE_POOL_SYNC_MS) return;
+  lastCorePoolSyncMs = nowMs;
+
+  const insideSids = [clientId];
+  for (const [sid, entry] of remotePeers.entries()){
+    if (entry && entry.mesh && isPositionInsideCoreCrystal(entry.mesh.position)){
+      insideSids.push(sid);
+    }
+  }
+
+  // Если в кристалле больше одного игрока, ведущий (с лексикографически минимальным clientId)
+  // запускает пересчёт и рассылает равную долю
+  if (insideSids.length > 1){
+    insideSids.sort();
+    if (insideSids[0] === clientId){
+      // Запрашиваем актуальные балансы через лёгкий ping или делим на основе известных значений
+      publishMqtt({
+        type: 'CORE_POOL_PING',
+        insideSids
+      });
+    }
+  }
+}
+
+
+/* =========================================================
    STATS MODAL
    ========================================================= */
 const statsModal = document.getElementById('statsModal');
@@ -4484,7 +4619,9 @@ function animate(){
   _tmpQuat1.setFromEuler(_tmpEuler);
   player.quaternion.multiply(_tmpQuat1);
 
-  const thrustScale = inWater ? WATER_THRUST_FACTOR : 1.0;
+  const inCoreCrystal = isPositionInsideCoreCrystal(player.position);
+  const thrustScale = inCoreCrystal ? 0.28 : (inWater ? WATER_THRUST_FACTOR : 1.0);
+
   let signedThrust = 0;
   if (keys['Space']){
     signedThrust = FLY_SPEED * (superThrust ? 2.0 : 1.0) * thrustScale;
@@ -4506,7 +4643,7 @@ function animate(){
   computeGravity(player.position, inWater, _gravityVec);
   applyPendulumSelfLeveling(hasControlInput, _gravityVec);
   velocity.add(_gravityVec);
-  velocity.multiplyScalar(inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE);
+  velocity.multiplyScalar(inCoreCrystal ? 0.88 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE)); 
   player.position.add(velocity);
 
   if (!hasControlInput){
@@ -4571,7 +4708,7 @@ for (let i = 0; i < routeRings.length; i++){
 
     updateRouteRingsFade(nowMs);
     updateAutoHack(nowMs);
-    updateBanksAnimation(elapsedTimeSec);
+    updateCentralCrystal(nowMs, dt); 
     syncReticleBankHackState();
     updateBanksAttackPlayer(nowMs);
     updatePlayerShellReflection(nowMs);
