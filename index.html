@@ -443,31 +443,14 @@ canvas#statsChart:active{cursor:grabbing}
   position:fixed;
   left:50%;
   top:50%;
-  width:60px;
-  height:60px;
-  margin-left:-30px;
-  margin-top:-30px;
+  transform:translate(-50%, -50%);
+  border-radius:50%;
+  border:1px solid rgba(255, 255, 255, 0.28);
   z-index:30;
   pointer-events:none;
+  box-sizing:border-box;
 }
-#centerCrosshair::before,
-#centerCrosshair::after{
-  content:"";
-  position:absolute;
-  background:#ffffff;
-}
-#centerCrosshair::before{
-  left:30px;
-  top:0;
-  width:1px;
-  height:60px;
-}
-#centerCrosshair::after{
-  top:30px;
-  left:0;
-  height:1px;
-  width:60px;
-}
+
 
 #buildCrosshair{
   position:fixed;
@@ -1167,13 +1150,24 @@ const peerLabelsLayer = document.getElementById('peerLabelsLayer');
 const reticleWrapEl = document.getElementById('reticleWrap');
 const BUILD_RAY_PITCH_RAD = THREE.MathUtils.degToRad(15);
 const buildCrosshairEl = document.getElementById('buildCrosshair');
+const centerCrosshairEl = document.getElementById('centerCrosshair');
 
 function updateBuildCrosshairPosition(){
-  if (!buildCrosshairEl) return;
   const halfFovRad = THREE.MathUtils.degToRad((camera.fov || 75) * 0.5);
-  const ndcY = Math.tan(-BUILD_RAY_PITCH_RAD) / Math.tan(halfFovRad);
-  const topPx = (0.5 - ndcY * 0.5) * window.innerHeight - 21;
-  buildCrosshairEl.style.top = `${topPx.toFixed(1)}px`;
+  const tanHalfFov = Math.tan(halfFovRad);
+
+  if (centerCrosshairEl){
+    const coneHalfAngle = Math.acos(AUTO_RING_COS);
+    const diameterPx = window.innerHeight * (Math.tan(coneHalfAngle) / tanHalfFov);
+    centerCrosshairEl.style.width = `${diameterPx.toFixed(1)}px`;
+    centerCrosshairEl.style.height = `${diameterPx.toFixed(1)}px`;
+  }
+
+  if (buildCrosshairEl){
+    const ndcY = Math.tan(-BUILD_RAY_PITCH_RAD) / tanHalfFov;
+    const topPx = (0.5 - ndcY * 0.5) * window.innerHeight - 21;
+    buildCrosshairEl.style.top = `${topPx.toFixed(1)}px`;
+  }
 }
 const attackBtn = document.getElementById('attackBtn');
 const reticleModeTag = document.getElementById('reticleModeTag');
