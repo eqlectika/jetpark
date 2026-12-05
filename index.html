@@ -4001,6 +4001,55 @@ function isPositionInsideCoreCrystal(pos){
   return pos.distanceToSquared(coreCrystalGroup.position) <= r * r;
 }
 
+let lastPlayerBeamMintMs = 0;
+const PLAYER_BEAM_MINT_INTERVAL_MS = 1200;
+const PLAYER_BEAM_MINT_RADIUS = 135;
+const PLAYER_BEAM_MINT_AMOUNT = 1;
+
+function isPlayerInAuroraBeam(nowMs){
+  if (typeof auroraBeamSlots === 'undefined' || !Array.isArray(auroraBeamSlots)) return false;
+
+  const p = player.position;
+  const rSq = p.lengthSq();
+  if (rSq < 1.0) return false;
+
+  const startR = getEffectiveCoreCrystalRadius() * 0.78;
+  const hitRadiusSq = PLAYER_BEAM_MINT_RADIUS * PLAYER_BEAM_MINT_RADIUS;
+
+  for (let s = 0; s < auroraBeamSlots.length; s++){
+    const slot = auroraBeamSlots[s];
+    if (!slot || !slot.mesh || !slot.mesh.visible) continue;
+    if (slot.strength <= 0.02 || slot.length <= 50) continue;
+
+    const endR = startR + slot.length;
+    const dx = slot.dir.x;
+    const dy = slot.dir.y;
+    const dz = slot.dir.z;
+
+    const proj = p.x * dx + p.y * dy + p.z * dz;
+    if (proj < startR || proj > endR) continue;
+
+    const perpX = p.x - dx * proj;
+    const perpY = p.y - dy * proj;
+    const perpZ = p.z - dz * proj;
+    const perpDistSq = perpX * perpX + perpY * perpY + perpZ * perpZ;
+
+    if (perpDistSq <= hitRadiusSq){
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function updatePlayerBeamMint(nowMs){
+  if (nowMs - lastPlayerBeamMintMs < PLAYER_BEAM_MINT_INTERVAL_MS) return;
+  if (!isPlayerInAuroraBeam(nowMs)) return;
+
+  lastPlayerBeamMintMs = nowMs;
+  recordTokenDelta(PLAYER_BEAM_MINT_AMOUNT, 'Beam mint (1 JP)', false);
+}
+
 function updateCentralCrystal(nowMs, dt){
   coreCrystalUniforms.uTime.value += dt;
   coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS - 320;
@@ -4078,8 +4127,12 @@ function updateCentralCrystal(nowMs, dt){
     }
   }
 
+  // Минт токенов игроком, когда он находится в створе активного луча кристалла
+  updatePlayerBeamMint(nowMs);
+
   // 2. Проверка попадания игрока в центральный кристалл
   const insideNow = isPositionInsideCoreCrystal(player.position);
+
   if (insideNow && !wasInsideCoreCrystal){
     appendChatLine('System', 'Entered Central Crystal: tokens shared equally inside.');
   }
