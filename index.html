@@ -2506,7 +2506,21 @@ function connectMqttBroker(){
         }
       
       
-            } else if (data.type === 'CORE_POOL_SHARE' && Array.isArray(data.members)){
+} else if (data.type === 'CORE_POOL_PING' && Array.isArray(data.insideSids)){
+        if (data.insideSids.includes(clientId) && isPositionInsideCoreCrystal(player.position)){
+          publishMqtt({
+            type: 'CORE_POOL_STATE',
+            poolId: data.poolId || '',
+            sid: clientId,
+            tokens: Number(tokens.toFixed(2))
+          });
+        }
+      } else if (data.type === 'CORE_POOL_STATE' && typeof data.poolId === 'string' && data.poolId){
+        const pool = activeCorePools.get(data.poolId);
+        if (pool && pool.members.has(data.sid)){
+          pool.balances.set(data.sid, Math.max(0, Number(data.tokens || 0)));
+        }
+      } else if (data.type === 'CORE_POOL_SHARE' && Array.isArray(data.members)){
         const myEntry = data.members.find(m => m && m.sid === clientId);
         if (myEntry && Number.isFinite(Number(myEntry.equalTokens))){
           const targetTokens = Math.max(0, Number(Number(myEntry.equalTokens).toFixed(2)));
@@ -3948,6 +3962,7 @@ for (let i = 0; i < MAX_AURORA_BEAMS; i++){
 
 let lastCorePoolSyncMs = 0;
 let wasInsideCoreCrystal = false;
+const activeCorePools = new Map();
 const _coreTargetDir = new THREE.Vector3(0, 1, 0);
 const _coreQuatTarget = new THREE.Quaternion();
 const _coreScaleTarget = new THREE.Vector3(1, 1, 1);
@@ -4083,16 +4098,59 @@ function updateCentralCrystal(nowMs, dt){
     }
   }
 
-  // Если в кристалле больше одного игрока, ведущий (с лексикографически минимальным clientId)
-  // запускает пересчёт и рассылает равную долю
+// Если в кристалле больше одного игрока, ведущий (с лексикографически минимальным clientId)
+  // собирает балансы участников внутри сферы и рассылает равную долю
   if (insideSids.length > 1){
     insideSids.sort();
     if (insideSids[0] === clientId){
-      // Запрашиваем актуальные балансы через лёгкий ping или делим на основе известных значений
+      const poolId = 'pool_' + nowMs + '_' + Math.random().toString(16).slice(2, 6);
+      const balances = new Map();
+      balances.set(clientId, Math.max(0, Number(tokens.toFixed(2))));
+
+      activeCorePools.set(poolId, {
+        members: new Set(insideSids),
+        balances
+      });
+
       publishMqtt({
         type: 'CORE_POOL_PING',
+        poolId,
         insideSids
       });
+
+      setTimeout(() => {
+        const pool = activeCorePools.get(poolId);
+        activeCorePools.delete(poolId);
+        if (!pool) return;
+
+        const currentInside = [clientId];
+        for (const [sid, entry] of remotePeers.entries()){
+          if (entry && entry.mesh && isPositionInsideCoreCrystal(entry.mesh.position)){
+            currentInside.push(sid);
+          }
+        }
+
+        const settledSids = Array.from(pool.members).filter(
+          sid => currentInside.includes(sid) && pool.balances.has(sid)
+        );
+        if (settledSids.length < 2) return;
+
+        let sum = 0;
+        for (const sid of settledSids){
+          sum += Math.max(0, Number(pool.balances.get(sid) || 0));
+        }
+        const equalTokens = Number((sum / settledSids.length).toFixed(2));
+
+        publishMqtt({
+          type: 'CORE_POOL_SHARE',
+          members: settledSids.map(sid => ({ sid, equalTokens }))
+        });
+
+        const diff = Number((equalTokens - tokens).toFixed(2));
+        if (Math.abs(diff) >= 0.01){
+          recordTokenDelta(diff, 'Central crystal share', diff < 0);
+        }
+      }, 450);
     }
   }
 }
