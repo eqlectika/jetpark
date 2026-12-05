@@ -3811,7 +3811,7 @@ const coreCrystalUniforms = {
   uExteriorFade: { value: 1.0 }
 };
 
-const coreCrystalGeo = new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 2);
+const coreCrystalGeo = new THREE.SphereGeometry(CORE_CRYSTAL_BASE_RADIUS, 40, 32);
 const coreCrystalMat = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
@@ -3861,7 +3861,7 @@ const coreCrystalMat = new THREE.ShaderMaterial({
 });
 
 const coreCrystalMesh = new THREE.Mesh(coreCrystalGeo, coreCrystalMat);
-const coreCrystalEdgesGeo = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 1), 15);
+const coreCrystalEdgesGeo = new THREE.EdgesGeometry(new THREE.SphereGeometry(CORE_CRYSTAL_BASE_RADIUS, 20, 16), 15);
 const coreCrystalEdgesMat = new THREE.LineBasicMaterial({
   color: 0xe2e8f0,
   transparent: true,
@@ -3870,6 +3870,81 @@ const coreCrystalEdgesMat = new THREE.LineBasicMaterial({
 const coreCrystalEdges = new THREE.LineSegments(coreCrystalEdgesGeo, coreCrystalEdgesMat);
 coreCrystalGroup.add(coreCrystalMesh, coreCrystalEdges);
 
+const MAX_AURORA_BEAMS = 8;
+const auroraBeamGeo = new THREE.CylinderGeometry(36, 18, 1, 20, 16, true);
+auroraBeamGeo.translate(0, 0.5, 0);
+
+const auroraBeamMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  uniforms: {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color(0x7dd3fc) },
+    uStrength: { value: 0 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    varying vec3 vNormalView;
+    varying vec3 vViewDir;
+    uniform float uTime;
+    uniform float uStrength;
+    void main(){
+      vUv = uv;
+      vec3 pos = position;
+      // Волна северного сияния вдоль длины луча
+      float waveX = sin(uv.y * 10.0 - uTime * 2.4 + pos.z * 0.03) * (14.0 + uStrength * 22.0) * uv.y;
+      float waveZ = cos(uv.y * 8.5 - uTime * 1.9 + pos.x * 0.03) * (14.0 + uStrength * 22.0) * uv.y;
+      pos.x += waveX;
+      pos.z += waveZ;
+
+      vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+      vNormalView = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mvPosition.xyz);
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  `,
+  fragmentShader: `
+    varying vec2 vUv;
+    varying vec3 vNormalView;
+    varying vec3 vViewDir;
+    uniform float uTime;
+    uniform vec3 uColor;
+    uniform float uStrength;
+    void main(){
+      if (uStrength <= 0.01) discard;
+
+      // Полосы/складки сияния по окружности и затухание к концу луча
+      float ribbons = 0.55 + 0.45 * sin(vUv.x * 25.1327 + uTime * 1.7 + sin(vUv.y * 6.2831 - uTime * 1.2));
+      float lengthFade = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y));
+      float edgeSoft = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.65);
+
+      vec3 col = mix(uColor, vec3(0.88, 0.96, 1.0), 0.35 * ribbons);
+      float alpha = ribbons * lengthFade * edgeSoft * clamp(uStrength * 0.32, 0.0, 0.36);
+      if (alpha < 0.004) discard;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `
+});
+
+const auroraBeamSlots = [];
+for (let i = 0; i < MAX_AURORA_BEAMS; i++){
+  const mat = auroraBeamMat.clone();
+  mat.uniforms.uColor = { value: new THREE.Color(linePalette[i % linePalette.length]) };
+  const mesh = new THREE.Mesh(auroraBeamGeo, mat);
+  mesh.visible = false;
+  scene.add(mesh);
+  auroraBeamSlots.push({
+    mesh,
+    mat,
+    dir: new THREE.Vector3(0, 1, 0),
+    strength: 0,
+    targetStrength: 0,
+    length: 1200,
+    targetLength: 1200
+  });
+}
 
 let lastCorePoolSyncMs = 0;
 let wasInsideCoreCrystal = false;
@@ -3903,7 +3978,7 @@ function computeBanksGrowthVector(outDir){
 }
 
 function getEffectiveCoreCrystalRadius(){
-  return CORE_CRYSTAL_BASE_RADIUS * Math.max(coreCrystalGroup.scale.x, coreCrystalGroup.scale.y);
+  return CORE_CRYSTAL_BASE_RADIUS * coreCrystalGroup.scale.x;
 }
 
 function isPositionInsideCoreCrystal(pos){
@@ -3915,22 +3990,78 @@ function updateCentralCrystal(nowMs, dt){
   coreCrystalUniforms.uTime.value += dt;
   coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS - 320;
 
-  // 1. Рост и вытягивание кристалла в сторону, где больше банков
-  const totalBankWeight = computeBanksGrowthVector(_coreTargetDir);
-  const growthFactor = Math.min(1, totalBankWeight / 25); // плавный выход на максимум при ~25 единицах веса банков
+// 1. Сферический радиус кристалла пропорционален количеству построенных банков
+  computeBanksGrowthVector(_coreTargetDir);
+  const bankCountFactor = Math.min(1, banks.length / 20);
+  const sphereScale = 1.0 + bankCountFactor * (CORE_CRYSTAL_MAX_SCALE - 1.0);
 
-  const stretchAxis = 1.0 + growthFactor * (CORE_CRYSTAL_MAX_SCALE - 1.0);
-  const widthAxis = 1.0 + growthFactor * 1.1;
+  _coreScaleTarget.set(sphereScale, sphereScale, sphereScale);
+  coreCrystalGroup.scale.lerp(_coreScaleTarget, 1 - Math.exp(-2.5 * dt));
 
-  _coreQuatTarget.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _coreTargetDir);
-  coreCrystalGroup.quaternion.slerp(_coreQuatTarget, 1 - Math.exp(-2.0 * dt));
-
-  _coreScaleTarget.set(widthAxis, stretchAxis, widthAxis);
-  coreCrystalGroup.scale.lerp(_coreScaleTarget, 1 - Math.exp(-2.0 * dt));
-
-  // Смещаем центр кристалла немного в сторону роста, чтобы вытянутый шпиль тянулся к банкам
   _corePosTarget.set(0, 0, 0);
   coreCrystalGroup.position.lerp(_corePosTarget, 1 - Math.exp(-4.0 * dt));
+
+  // Группируем банки по близким направлениям, чтобы тянуть луч в сторону каждого скопления
+  const clusters = [];
+  for (let i = 0; i < banks.length; i++){
+    const b = banks[i];
+    if (!Array.isArray(b.dir) || b.dir.length !== 3) continue;
+    const bDir = new THREE.Vector3(Number(b.dir[0]), Number(b.dir[1]), Number(b.dir[2])).normalize();
+    const bWeight = 1 + Math.max(0, Number(b.tokens || 0)) * 0.05;
+
+    let matched = null;
+    for (let c = 0; c < clusters.length; c++){
+      if (clusters[c].avgDir.dot(bDir) > 0.72){
+        matched = clusters[c];
+        break;
+      }
+    }
+
+    if (matched){
+      matched.sumVec.addScaledVector(bDir, bWeight);
+      matched.weight += bWeight;
+      matched.count += 1;
+      matched.avgDir.copy(matched.sumVec).normalize();
+    } else {
+      clusters.push({
+        sumVec: bDir.clone().multiplyScalar(bWeight),
+        avgDir: bDir,
+        weight: bWeight,
+        count: 1
+      });
+    }
+  }
+
+  clusters.sort((a, b) => b.weight - a.weight);
+  const activeClusters = clusters.slice(0, MAX_AURORA_BEAMS);
+  const currentRadius = getEffectiveCoreCrystalRadius();
+
+  for (let i = 0; i < auroraBeamSlots.length; i++){
+    const slot = auroraBeamSlots[i];
+    slot.mat.uniforms.uTime.value += dt;
+
+    if (i < activeClusters.length){
+      const cl = activeClusters[i];
+      slot.dir.lerp(cl.avgDir, 1 - Math.exp(-2.5 * dt)).normalize();
+      slot.targetStrength = Math.min(1.4, 0.35 + cl.count * 0.22 + Math.log1p(cl.weight) * 0.25);
+      slot.targetLength = Math.min(PLANET_RADIUS - currentRadius - 120, 950 + cl.count * 260);
+    } else {
+      slot.targetStrength = 0;
+    }
+
+    slot.strength += (slot.targetStrength - slot.strength) * (1 - Math.exp(-3.0 * dt));
+    slot.length += (slot.targetLength - slot.length) * (1 - Math.exp(-2.5 * dt));
+    slot.mat.uniforms.uStrength.value = slot.strength;
+
+    if (slot.strength > 0.02 && slot.length > 50){
+      slot.mesh.visible = coreCrystalGroup.visible;
+      slot.mesh.position.copy(slot.dir).multiplyScalar(currentRadius * 0.78);
+      slot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), slot.dir);
+      slot.mesh.scale.set(1, slot.length, 1);
+    } else {
+      slot.mesh.visible = false;
+    }
+  }
 
   // 2. Проверка попадания игрока в центральный кристалл
   const insideNow = isPositionInsideCoreCrystal(player.position);
@@ -4626,7 +4757,7 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 function applyWireframeMode(){
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
-    if (obj === waterOuterMesh || obj === waterInnerMesh || obj === coreCrystalMesh) return;
+    if (obj === waterOuterMesh || obj === waterInnerMesh || obj === coreCrystalMesh || (obj.material && obj.material.uniforms && obj.material.uniforms.uStrength)) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
       if (!m || !('wireframe' in m)) return;
