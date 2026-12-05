@@ -3806,20 +3806,70 @@ const coreCrystalGroup = new THREE.Group();
 coreCrystalGroup.position.set(0, 0, 0);
 scene.add(coreCrystalGroup);
 
-// Внутреннее светящееся ядро + каркасная кристаллическая оболочка в стиле index.html
-const coreCrystalGeo = new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 1);
-const coreCrystalMat = new THREE.MeshBasicMaterial({
-  color: 0x38bdf8,
-  wireframe: true,
+const coreCrystalUniforms = {
+  uTime: { value: 0 },
+  uExteriorFade: { value: 1.0 }
+};
+
+const coreCrystalGeo = new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 2);
+const coreCrystalMat = new THREE.ShaderMaterial({
   transparent: true,
-  opacity: 0.35
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  uniforms: coreCrystalUniforms,
+  vertexShader: `
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNormal;
+    void main(){
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldPos = worldPosition.xyz;
+      vWorldNormal = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNormal;
+    uniform float uTime;
+    uniform float uExteriorFade;
+
+    void main(){
+      if (uExteriorFade <= 0.01) discard;
+
+      vec3 n = normalize(vWorldNormal);
+      vec3 v = normalize(cameraPosition - vWorldPos);
+      float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);
+      float fresnel = pow(1.0 - ndotv, 1.8);
+
+      // Перламутровый сдвиг фаз по углу взгляда, положению и времени
+      float phase = ndotv * 4.2 + (vWorldPos.x + vWorldPos.y * 0.7 - vWorldPos.z * 0.5) * 0.012 + uTime * 1.35;
+      vec3 pearlIridescence = 0.78 + 0.22 * cos(phase + vec3(0.0, 2.094, 4.188));
+
+      // Мерцание граней/бликов
+      float sparkleWave = sin(vWorldPos.x * 0.04 + uTime * 3.1) * cos(vWorldPos.z * 0.04 - uTime * 2.4);
+      float shimmer = 0.72 + 0.28 * sin(uTime * 2.6 + ndotv * 9.0 + sparkleWave * 2.0);
+      float glint = pow(max(0.0, sin(phase * 2.0 + sparkleWave * 3.0)), 8.0) * 0.45;
+
+      vec3 basePearl = mix(vec3(0.86, 0.90, 0.98), pearlIridescence, 0.65);
+      vec3 finalCol = (basePearl * shimmer + vec3(glint)) * (0.85 + 0.35 * fresnel);
+
+      float alpha = clamp((0.18 + fresnel * 0.28 + glint * 0.25) * uExteriorFade, 0.0, 0.65);
+      if (alpha < 0.005) discard;
+      gl_FragColor = vec4(finalCol, alpha);
+    }
+  `
 });
+
 const coreCrystalMesh = new THREE.Mesh(coreCrystalGeo, coreCrystalMat);
-const coreCrystalEdges = new THREE.LineSegments(
-  new THREE.EdgesGeometry(coreCrystalGeo),
-  new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.75 })
-);
+const coreCrystalEdgesGeo = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(CORE_CRYSTAL_BASE_RADIUS, 1), 15);
+const coreCrystalEdgesMat = new THREE.LineBasicMaterial({
+  color: 0xe2e8f0,
+  transparent: true,
+  opacity: 0.28
+});
+const coreCrystalEdges = new THREE.LineSegments(coreCrystalEdgesGeo, coreCrystalEdgesMat);
 coreCrystalGroup.add(coreCrystalMesh, coreCrystalEdges);
+
 
 let lastCorePoolSyncMs = 0;
 let wasInsideCoreCrystal = false;
@@ -3862,6 +3912,9 @@ function isPositionInsideCoreCrystal(pos){
 }
 
 function updateCentralCrystal(nowMs, dt){
+  coreCrystalUniforms.uTime.value += dt;
+  coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS - 320;
+
   // 1. Рост и вытягивание кристалла в сторону, где больше банков
   const totalBankWeight = computeBanksGrowthVector(_coreTargetDir);
   const growthFactor = Math.min(1, totalBankWeight / 25); // плавный выход на максимум при ~25 единицах веса банков
@@ -4573,7 +4626,7 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 function applyWireframeMode(){
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
-    if (obj === waterOuterMesh || obj === waterInnerMesh) return;
+    if (obj === waterOuterMesh || obj === waterInnerMesh || obj === coreCrystalMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
       if (!m || !('wireframe' in m)) return;
@@ -4585,6 +4638,7 @@ function applyWireframeMode(){
     if (obj.isLineSegments) obj.visible = true;
   });
 }
+
 
 applyWireframeMode();
 
