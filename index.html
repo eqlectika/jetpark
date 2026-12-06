@@ -2553,8 +2553,8 @@ function connectMqttBroker(){
         if (myEntry && Number.isFinite(Number(myEntry.equalTokens))){
           const targetTokens = Math.max(0, Number(Number(myEntry.equalTokens).toFixed(2)));
           const diff = Number((targetTokens - tokens).toFixed(2));
-          if (Math.abs(diff) >= 0.01){
-            recordTokenDelta(diff, 'Central crystal share', diff < 0);
+          if (Math.abs(diff) >= 0.005){
+            recordTokenDelta(diff, 'Central crystal share', diff < 0, true);
           }
         }
       }
@@ -3842,7 +3842,7 @@ rebuildAllBanks();
    ========================================================= */
 const CORE_CRYSTAL_BASE_RADIUS = 260; 
 const CORE_CRYSTAL_MAX_SCALE = 4.5;
-const CORE_POOL_SYNC_MS = 1200;
+const CORE_POOL_SYNC_MS = 600;
 
 const coreCrystalGroup = new THREE.Group();
 coreCrystalGroup.position.set(0, 0, 0);
@@ -4228,8 +4228,8 @@ function updateCentralCrystal(nowMs, dt){
         });
 
         const diff = Number((equalTokens - tokens).toFixed(2));
-        if (Math.abs(diff) >= 0.01){
-          recordTokenDelta(diff, 'Central crystal share', diff < 0);
+        if (Math.abs(diff) >= 0.005){
+          recordTokenDelta(diff, 'Central crystal share', diff < 0, true);
         }
       }, 450);
     }
