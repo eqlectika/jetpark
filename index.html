@@ -4484,7 +4484,9 @@ sendTokensBtnEl.addEventListener('click', () => {
   sendTokensBtnEl.disabled = true;
   try{
     if (!customTo && selectedVal === BURN_OPTION_VALUE){
-      executeTokenBurn(amt);
+      if (executeTokenBurn(amt)){
+        transferAmountInput.value = '';
+      }
       return;
     }
 
@@ -4497,6 +4499,7 @@ sendTokensBtnEl.addEventListener('click', () => {
     if (actualSpent > 0){
       if (fee > 0) routeAuthorFee(fee, 'transfer');
       publishMqtt({ type: 'TRANSFER', to, amount: net }, { queueWhenAlone: true });
+      transferAmountInput.value = '';
       drawChart();
       renderExpenseHistory();
     }
@@ -4504,6 +4507,7 @@ sendTokensBtnEl.addEventListener('click', () => {
     setTimeout(() => { sendTokensBtnEl.disabled = false; }, 250);
   }
 });
+
 
 
 /* ---- BANKS TABLE ---- */
