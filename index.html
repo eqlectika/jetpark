@@ -1384,6 +1384,30 @@ window.addEventListener('resize', () => {
   updateBuildCrosshairPosition();
 });
 updateBuildCrosshairPosition();
+function refreshIosBlurFixOnResume(){
+  let blurFixEl = document.querySelector('.ios-blur-fix');
+  if (!blurFixEl){
+    blurFixEl = document.createElement('div');
+    blurFixEl.className = 'ios-blur-fix';
+    document.body.prepend(blurFixEl);
+  }
+  const vvOffsetTop = window.visualViewport ? Math.max(0, window.visualViewport.offsetTop || 0) : 0;
+  blurFixEl.style.top = `${vvOffsetTop}px`;
+  blurFixEl.style.transform = 'translateZ(0)';
+}
+
+refreshIosBlurFixOnResume();
+window.addEventListener('pageshow', refreshIosBlurFixOnResume);
+window.addEventListener('focus', refreshIosBlurFixOnResume);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden){
+    refreshIosBlurFixOnResume();
+  }
+});
+if (window.visualViewport){
+  window.visualViewport.addEventListener('resize', refreshIosBlurFixOnResume);
+  window.visualViewport.addEventListener('scroll', refreshIosBlurFixOnResume);
+}
 
 scene.add(new THREE.AmbientLight(0x8899b4, 0.9));
 const sunLight = new THREE.DirectionalLight(0xffffff, 1.9);
