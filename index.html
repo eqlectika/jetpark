@@ -3938,14 +3938,7 @@ const coreCrystalMat = new THREE.ShaderMaterial({
 });
 
 const coreCrystalMesh = new THREE.Mesh(coreCrystalGeo, coreCrystalMat);
-const coreCrystalEdgesGeo = new THREE.EdgesGeometry(new THREE.SphereGeometry(CORE_CRYSTAL_BASE_RADIUS, 20, 16), 15);
-const coreCrystalEdgesMat = new THREE.LineBasicMaterial({
-  color: 0xe2e8f0,
-  transparent: true,
-  opacity: 0.28
-});
-const coreCrystalEdges = new THREE.LineSegments(coreCrystalEdgesGeo, coreCrystalEdgesMat);
-coreCrystalGroup.add(coreCrystalMesh, coreCrystalEdges);
+coreCrystalGroup.add(coreCrystalMesh);
 
 const MAX_AURORA_BEAMS = 8;
 const auroraBeamGeo = new THREE.CylinderGeometry(36, 18, 1, 20, 16, true);
@@ -4182,7 +4175,7 @@ function updateCentralCrystal(nowMs, dt){
 
     if (slot.strength > 0.02 && slot.length > 50){
       slot.mesh.visible = coreCrystalGroup.visible;
-      slot.mesh.position.copy(slot.dir).multiplyScalar(currentRadius * 0.78);
+      slot.mesh.position.set(0, 0, 0);
       slot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), slot.dir);
       slot.mesh.scale.set(1, slot.length, 1);
     } else {
@@ -5003,12 +4996,13 @@ function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gr
 }
 function computeGravity(pos, inWater, outVec){
   const r = pos.length();
-  if (r < 0.001 || r >= OUTER_ZERO_GRAVITY_RADIUS){
+  const innerZeroRadius = 10;
+  if (r < innerZeroRadius || r >= OUTER_ZERO_GRAVITY_RADIUS){
     outVec.set(0, 0, 0);
     return outVec;
   }
   outVec.copy(pos).divideScalar(r);
-  const innerZeroMask = THREE.MathUtils.smoothstep(r, 0, 260);
+  const innerZeroMask = THREE.MathUtils.smoothstep(r, innerZeroRadius, 260);
   const outerZeroMask = 1.0 - THREE.MathUtils.smoothstep(r, OUTER_ZERO_GRAVITY_RADIUS - 320, OUTER_ZERO_GRAVITY_RADIUS);
   const waterScale = inWater ? WATER_GRAVITY_FACTOR : 1.0;
   const g = GRAVITY * innerZeroMask * outerZeroMask * waterScale;
