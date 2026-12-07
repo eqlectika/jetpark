@@ -2067,19 +2067,44 @@ function createMsgId(){
   return clientId + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 }
 
+function createPaperPlaneGeometry(){
+  const geo = new THREE.BufferGeometry();
+  // Нос: (0, 0, -2.2), хвост: z = +1.6, размах крыльев: x = ±1.65, глубина киля по -Y: -0.75
+  const vertices = new Float32Array([
+    // Левое крыло (верх и низ)
+     0.0,  0.0, -2.2,  -1.65, 0.12,  1.6,  -0.22,  0.0,  1.35,
+    // Правое крыло
+     0.0,  0.0, -2.2,   0.22, 0.0,   1.35,   1.65,  0.12, 1.6,
+    // Левая грань центрального киля
+     0.0,  0.0, -2.2,  -0.22, 0.0,   1.35,   0.0,  -0.75, 1.45,
+    // Правая грань центрального киля
+     0.0,  0.0, -2.2,   0.0, -0.75,  1.45,   0.22,  0.0,  1.35
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createPeerSubjectGroup(labelText){
   const group = new THREE.Group();
 
+  const planeGeo = createPaperPlaneGeometry();
   const coreMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(1.15, 24, 18),
+    planeGeo,
     new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
+      color: 0xe0f2fe,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.75,
-      roughness: 0.25,
-      metalness: 0.2
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      metalness: 0.1,
+      side: THREE.DoubleSide
     })
   );
+  const planeEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(planeGeo, 1),
+    new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+  );
+  coreMesh.add(planeEdges);
   group.add(coreMesh);
 
   const glassShell = new THREE.Mesh(
@@ -2117,7 +2142,7 @@ function getOrCreateRemotePeer(id, label = id){
   }
   const { group, tagEl } = createPeerSubjectGroup(label);
   scene.add(group);
-  const entry = { mesh: group, tagEl, label, lastSeen: Date.now() };
+  const entry = { mesh: group, tagEl, label, lastSeen: Date.now(), targetQuat: new THREE.Quaternion() };
   remotePeers.set(id, entry);
   return entry;
 }
@@ -2337,12 +2362,19 @@ function publishCurrentState(force = false){
   const movedEnough = (dx * dx + dy * dy + dz * dz) > 1.0;
   if (!force && !movedEnough && (now - lastStatePublishMs) < 4000) return;
 
+  const planeQuat = getPaperPlaneWorldQuaternion(_tmpQuat1);
   publishMqtt({
     type: 'STATE',
     pos: [
       Number(player.position.x.toFixed(2)),
       Number(player.position.y.toFixed(2)),
       Number(player.position.z.toFixed(2))
+    ],
+    quat: [
+      Number(planeQuat.x.toFixed(4)),
+      Number(planeQuat.y.toFixed(4)),
+      Number(planeQuat.z.toFixed(4)),
+      Number(planeQuat.w.toFixed(4))
     ]
   });
   lastPublishedPos.x = player.position.x;
@@ -2445,6 +2477,9 @@ function connectMqttBroker(){
         const wasKnown = remotePeers.has(peerKey);
         const entry = getOrCreateRemotePeer(peerKey, peerLabel);
         entry.mesh.position.set(data.pos[0], data.pos[1], data.pos[2]);
+        if (Array.isArray(data.quat) && data.quat.length === 4){
+          entry.mesh.quaternion.set(data.quat[0], data.quat[1], data.quat[2], data.quat[3]).normalize();
+        }
         entry.lastSeen = now;
         updatePresenceUI();
         if (!wasKnown){
@@ -3840,8 +3875,8 @@ rebuildAllBanks();
 /* =========================================================
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
-const CORE_CRYSTAL_BASE_RADIUS = 260; 
-const CORE_CRYSTAL_MAX_SCALE = 4.5;
+const CORE_CRYSTAL_BASE_RADIUS = 55; 
+const CORE_CRYSTAL_MAX_SCALE = 1.44;
 const CORE_POOL_SYNC_MS = 600;
 
 const coreCrystalGroup = new THREE.Group();
@@ -4084,7 +4119,7 @@ function updateCentralCrystal(nowMs, dt){
 
 // 1. Сферический радиус кристалла пропорционален количеству построенных банков
   computeBanksGrowthVector(_coreTargetDir);
-  const bankCountFactor = Math.min(1, banks.length / 20);
+  const bankCountFactor = Math.min(1, banks.length / 8);
   const sphereScale = 1.0 + bankCountFactor * (CORE_CRYSTAL_MAX_SCALE - 1.0);
 
   _coreScaleTarget.set(sphereScale, sphereScale, sphereScale);
@@ -4862,7 +4897,110 @@ const _camTargetQuat = new THREE.Quaternion();
 const _camLookDir = new THREE.Vector3();
 const _camSmoothDir = new THREE.Vector3(0, 0, -1);
 const _camForwardBase = new THREE.Vector3(0, 0, -1);
+const GLIDE_MIN_SPEED = 0.015;
+const GLIDE_WING_LIFT = 0.042;
+const GLIDE_DRAG_COEFF = 0.0045;
+const WATER_SKIM_MAX_SINK = 0.09;
 
+let isGlidingMode = false;
+const _aeroUp = new THREE.Vector3();
+const _aeroForward = new THREE.Vector3();
+const _aeroRight = new THREE.Vector3();
+const _aeroPlaneUp = new THREE.Vector3();
+const _aeroRotMat = new THREE.Matrix4();
+
+function getPaperPlaneWorldQuaternion(outQuat){
+  camera.updateMatrixWorld();
+  camera.getWorldQuaternion(outQuat);
+  _aeroForward.set(0, 0, -1).applyQuaternion(outQuat).normalize();
+
+  const r = player.position.length();
+  if (r > 0.001){
+    // Вектор «вверх» от поверхности: наружу при r >= PLANET_RADIUS, к центру при r < PLANET_RADIUS
+    _aeroUp.copy(player.position).divideScalar(r);
+    if (r < PLANET_RADIUS) _aeroUp.negate();
+  } else {
+    _aeroUp.set(0, 1, 0);
+  }
+
+  // Киль направлен вниз (по гравитации), крылья выровнены по локальному горизонту
+  _aeroRight.crossVectors(_aeroForward, _aeroUp);
+  if (_aeroRight.lengthSq() < 1e-6){
+    _aeroRight.set(1, 0, 0).applyQuaternion(outQuat);
+  }
+  _aeroRight.normalize();
+  _aeroPlaneUp.crossVectors(_aeroRight, _aeroForward).normalize();
+
+  // В локальных координатах модели нос смотрит в -Z, крыло в +X, верх в +Y
+  _aeroRotMat.makeBasis(_aeroRight, _aeroPlaneUp, _aeroForward.clone().negate());
+  return outQuat.setFromRotationMatrix(_aeroRotMat);
+}
+
+function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec){
+  const gravLen = gravityVec.length();
+  const speed = velocity.length();
+
+  // В невесомости, внутри кристалла или при активной тяге вверх — исходный режим
+  if (hasUpwardThrust || inCoreCrystal || gravLen < 1e-7){
+    isGlidingMode = false;
+    return false;
+  }
+
+  // Переход в свободное падение / планирование
+  if (!isGlidingMode && speed > GLIDE_MIN_SPEED){
+    isGlidingMode = true;
+  }
+  if (!isGlidingMode) return false;
+
+  // Единичный вектор «вверх от поверхности» (противоположен гравитации)
+  _aeroUp.copy(gravityVec).divideScalar(-gravLen);
+
+  // Продольная ось самолётика = единый вектор взгляда камеры
+  camera.updateMatrixWorld();
+  _aeroForward.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_tmpQuat1)).normalize();
+
+  // Разложение текущей скорости на вертикальную (по нормали) и горизонтальную (вдоль поверхности)
+  const vRadial = velocity.dot(_aeroUp); // < 0 при падении к поверхности
+  _tmpVec2.copy(velocity).addScaledVector(_aeroUp, -vRadial); // горизонтальная скорость
+  const vHoriz = _tmpVec2.length();
+
+  // 1. Эффект крыла: при снижении (vRadial < 0) часть вертикального импульса переходит в горизонтальный полёт по направлению взгляда
+  const sinkSpeed = Math.max(0, -vRadial);
+  if (sinkSpeed > 0.002 || vHoriz > 0.02){
+    const forwardHorizon = _tmpVec3.copy(_aeroForward).addScaledVector(_aeroUp, -_aeroForward.dot(_aeroUp));
+    if (forwardHorizon.lengthSq() > 1e-6){
+      forwardHorizon.normalize();
+    } else if (vHoriz > 1e-5){
+      forwardHorizon.copy(_tmpVec2).divideScalar(vHoriz);
+    }
+
+    // Подъёмная сила крыла компенсирует падение и толкает вперёд по глиссаде
+    const liftTransfer = Math.min(sinkSpeed * 0.65, (sinkSpeed * sinkSpeed + vHoriz * vHoriz) * GLIDE_WING_LIFT);
+    velocity.addScaledVector(_aeroUp, liftTransfer * 0.82);
+    velocity.addScaledVector(forwardHorizon, liftTransfer * 0.72);
+  }
+
+  // 2. Аэродинамическое сопротивление среды (квадратичное по скорости)
+  const dragFactor = Math.max(0.92, 1.0 - GLIDE_DRAG_COEFF * speed);
+  velocity.multiplyScalar(dragFactor);
+
+  // 3. Скольжение по поверхности водного слоя при пологой глиссаде
+  if (inWater){
+    const vRadWater = velocity.dot(_aeroUp);
+    if (vRadWater < 0 && Math.abs(vRadWater) <= WATER_SKIM_MAX_SINK && vHoriz > 0.03){
+      // Гидроглиссирование: гасим погружение, сохраняя скольжение по воде
+      velocity.addScaledVector(_aeroUp, -vRadWater * 0.78);
+    }
+  }
+
+  // 4. Остановка и возврат в исходный режим
+  if (velocity.length() < GLIDE_MIN_SPEED && (inWater || Math.abs(player.position.length() - PLANET_RADIUS) < 42)){
+    velocity.set(0, 0, 0);
+    isGlidingMode = false;
+  }
+
+  return isGlidingMode;
+}
 function computeGravity(pos, inWater, outVec){
   const r = pos.length();
   if (r < 0.001 || r >= OUTER_ZERO_GRAVITY_RADIUS){
@@ -4966,9 +5104,11 @@ function animate(){
     velocity.addScaledVector(_tmpVec1, signedThrust);
   }
 
+  const hasUpwardThrust = signedThrust > 0;
   computeGravity(player.position, inWater, _gravityVec);
   applyPendulumSelfLeveling(hasControlInput, _gravityVec);
   velocity.add(_gravityVec);
+  const glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
 
   player.position.add(velocity);
@@ -4990,7 +5130,27 @@ function animate(){
       }
     }
   }
-  resolveSolidTerrainCollision(player.position, velocity, 0.5);
+
+  if (glidingNow){
+    // При планировании посадка на сушу сохраняет тангенциальное скольжение до остановки
+    _tmpVec1.copy(velocity);
+    if (resolveSolidTerrainCollision(player.position, velocity, 0.5)){
+      const rHit = player.position.length();
+      if (rHit > 0.001){
+        _tmpVec2.copy(player.position).divideScalar(rHit);
+        const radComp = _tmpVec1.dot(_tmpVec2);
+        _tmpVec1.addScaledVector(_tmpVec2, -radComp).multiplyScalar(0.92);
+        if (_tmpVec1.length() >= GLIDE_MIN_SPEED){
+          velocity.copy(_tmpVec1);
+        } else {
+          velocity.set(0, 0, 0);
+          isGlidingMode = false;
+        }
+      }
+    }
+  } else {
+    resolveSolidTerrainCollision(player.position, velocity, 0.5);
+  }
 
   player.updateMatrixWorld();
   camera.updateMatrixWorld();
@@ -5007,11 +5167,13 @@ function animate(){
   }
 
   const speed = velocity.length();
-  const minSpeedForLook = inWater ? 0.01 : 0.05;
+  const minSpeedForLook = inWater ? 0.01 : (isGlidingMode ? GLIDE_MIN_SPEED : 0.05);
   if (speed > minSpeedForLook){
     _tmpQuat2.copy(player.quaternion).invert();
     _camLookDir.copy(velocity).divideScalar(speed).applyQuaternion(_tmpQuat2).normalize();
-    const lookWeight = inWater ? Math.min(0.85, speed * 1.4) : Math.min(0.65, speed * 0.4) * 0.65;
+    const lookWeight = isGlidingMode
+      ? Math.min(0.92, 0.35 + speed * 0.85)
+      : (inWater ? Math.min(0.85, speed * 1.4) : Math.min(0.65, speed * 0.4) * 0.65);
     _camLookDir.lerp(_camForwardBase, 1 - lookWeight).normalize();
   } else {
     _camLookDir.copy(_camForwardBase);
