@@ -4115,7 +4115,7 @@ function updatePlayerBeamMint(nowMs){
 
 function updateCentralCrystal(nowMs, dt){
   coreCrystalUniforms.uTime.value += dt;
-  coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS - 320;
+  coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS + 5600;
 
 // 1. Сферический радиус кристалла пропорционален количеству построенных банков
   computeBanksGrowthVector(_coreTargetDir);
