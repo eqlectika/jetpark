@@ -2795,6 +2795,8 @@ peerIdInput.addEventListener('blur', () => {
 window.addEventListener('pagehide', () => {
   stopBankBuilding();
   flushHackSession();
+  flushBeamMintSession();
+
   for (const key of Array.from(incomingHackSessions.keys())){
     flushIncomingHack(key);
   }
@@ -4097,13 +4099,51 @@ function isPlayerInAuroraBeam(nowMs){
 
   return false;
 }
+const BEAM_SESSION_IDLE_MS = 1800;
+let beamMintSession = null; // { amount, ticks, timer }
+
+function flushBeamMintSession(){
+  if (!beamMintSession) return;
+  const sess = beamMintSession;
+  if (sess.timer){
+    clearTimeout(sess.timer);
+    sess.timer = null;
+  }
+  beamMintSession = null;
+
+  const total = Number(sess.amount.toFixed(2));
+  if (total > 0){
+    const label = sess.ticks > 1
+      ? `Beam mint (${sess.ticks} ticks)`
+      : 'Beam mint';
+    appendExpenseEntry(total, label);
+    saveEconomy();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+    }
+  }
+}
+
+function queueBeamMint(gainedAmt){
+  const actualDelta = recordTokenDelta(gainedAmt, 'Beam mint', false, true);
+  if (actualDelta <= 0) return;
+
+  if (!beamMintSession){
+    beamMintSession = { amount: 0, ticks: 0, timer: null };
+  }
+  beamMintSession.amount = Number((beamMintSession.amount + actualDelta).toFixed(2));
+  beamMintSession.ticks += 1;
+
+  if (beamMintSession.timer) clearTimeout(beamMintSession.timer);
+  beamMintSession.timer = setTimeout(flushBeamMintSession, BEAM_SESSION_IDLE_MS);
+}
 
 function updatePlayerBeamMint(nowMs){
   if (nowMs - lastPlayerBeamMintMs < PLAYER_BEAM_MINT_INTERVAL_MS) return;
   if (!isPlayerInAuroraBeam(nowMs)) return;
 
   lastPlayerBeamMintMs = nowMs;
-  recordTokenDelta(PLAYER_BEAM_MINT_AMOUNT, 'Beam mint (1 JP)', false);
+  queueBeamMint(PLAYER_BEAM_MINT_AMOUNT);
 }
 
 function updateCentralCrystal(nowMs, dt){
