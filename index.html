@@ -5034,21 +5034,35 @@ function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gr
 
   return isGlidingMode;
 }
+
 function computeGravity(pos, inWater, outVec){
   const r = pos.length();
-  const innerZeroRadius = 10;
+
+  const innerZeroRadius = getEffectiveCoreCrystalRadius() * 0.5;
+  const innerGravityEnd = getEffectiveCoreCrystalRadius();
+
   if (r < innerZeroRadius || r >= OUTER_ZERO_GRAVITY_RADIUS){
     outVec.set(0, 0, 0);
     return outVec;
   }
+
   outVec.copy(pos).divideScalar(r);
-  const innerZeroMask = THREE.MathUtils.smoothstep(r, innerZeroRadius, 260);
-  const outerZeroMask = 1.0 - THREE.MathUtils.smoothstep(r, OUTER_ZERO_GRAVITY_RADIUS - 320, OUTER_ZERO_GRAVITY_RADIUS);
+
+  const innerZeroMask = THREE.MathUtils.smoothstep(
+    r, innerZeroRadius, innerGravityEnd
+  );
+
+  const outerZeroMask = 1.0 - THREE.MathUtils.smoothstep(
+    r, OUTER_ZERO_GRAVITY_RADIUS - 320, OUTER_ZERO_GRAVITY_RADIUS
+  );
+
   const waterScale = inWater ? WATER_GRAVITY_FACTOR : 1.0;
   const g = GRAVITY * innerZeroMask * outerZeroMask * waterScale;
+
   outVec.multiplyScalar(r < PLANET_RADIUS ? g : -g);
   return outVec;
 }
+
 
 function applyPendulumSelfLeveling(hasControlInput, gravityVec){
   if (hasControlInput) return;
