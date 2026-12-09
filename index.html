@@ -1923,20 +1923,45 @@ centerSpecs.forEach((spec) => {
    ========================================================= */
 const routeRings = [];
 const savedRingCooldowns = store.get('ring_cooldowns', {});
-const mintedRingIds = new Set(
+const RING_MINT_RESPAWN_MS = 24 * 60 * 60 * 1000; // 24 часа
+
+// храним Map: idx -> timestamp когда заминчен
+let mintedRingIds = new Map(
   (Array.isArray(store.get('minted_rings', [])) ? store.get('minted_rings', []) : [])
-    .map((n) => Number(n))
-    .filter((n) => Number.isInteger(n) && n >= 0)
+    .map((entry) => {
+      // поддержка старого формата (просто число) и нового ([idx, ts])
+      if (Array.isArray(entry) && entry.length === 2){
+        return [Number(entry[0]), Number(entry[1])];
+      }
+      const n = Number(entry);
+      return Number.isInteger(n) && n >= 0 ? [n, Date.now()] : null;
+    })
+    .filter(Boolean)
+    .filter(([idx, ts]) => Number.isInteger(idx) && idx >= 0 && Number.isFinite(ts))
 );
 
 function saveMintedRings(){
-  store.set('minted_rings', Array.from(mintedRingIds));
+  store.set('minted_rings', Array.from(mintedRingIds.entries()));
+}
+
+// проверка: ещё ли шар «заминчен» (в пределах 24ч)
+function isRingMintedNow(idx, nowMs = Date.now()){
+  const ts = mintedRingIds.get(idx);
+  if (ts === undefined) return false;
+  if (nowMs - ts >= RING_MINT_RESPAWN_MS){
+    mintedRingIds.delete(idx);
+    saveMintedRings();
+    return false;
+  }
+  return true;
 }
 
 function markRingMintedForever(idx, ring){
-  mintedRingIds.add(idx);
-  ring.cooldownUntil = Number.POSITIVE_INFINITY;
-  ring.needsFadeUpdate = false;
+  const now = Date.now();
+  mintedRingIds.set(idx, now);
+  // вместо бесконечности — время, когда шар снова станет активным
+  ring.cooldownUntil = now + RING_MINT_RESPAWN_MS;
+  ring.needsFadeUpdate = true;
   ring.mat.opacity = RING_FADED_OPACITY;
   saveMintedRings();
   recordTokenDelta(1, 'Route sphere (1 JP)', false);
@@ -2003,12 +2028,16 @@ ringBands.forEach((band) => {
 
 const nowInitMs = Date.now();
 routeRings.forEach((ring, idx) => {
-  if (mintedRingIds.has(idx)){
-    ring.cooldownUntil = Number.POSITIVE_INFINITY;
+  // 1) если шар заминчен и 24ч ещё не прошли — он "мёртв" до момента respawn
+  if (isRingMintedNow(idx, nowInitMs)){
+    const mintTs = mintedRingIds.get(idx);
+    ring.cooldownUntil = mintTs + RING_MINT_RESPAWN_MS;
     ring.mat.opacity = RING_FADED_OPACITY;
-    ring.needsFadeUpdate = false;
+    ring.needsFadeUpdate = true;
     return;
   }
+
+  // 2) старые cooldown'ы (от обычного сбора) — как было
   const until = Number(savedRingCooldowns[idx] || 0);
   if (until > nowInitMs){
     ring.cooldownUntil = until;
@@ -2912,7 +2941,7 @@ function findRingInCone(maxRange = 450, minCosAngle = 0.88, nowMs = Date.now()){
 
 function triggerRingCaptureByIndex(idx, nowMs = Date.now()){
   if (idx < 0 || idx >= routeRings.length) return false;
-  if (mintedRingIds.has(idx)) return false;
+  if (isRingMintedNow(idx, nowMs)) return false;
   const ring = routeRings[idx];
   if (nowMs < ring.cooldownUntil) return false;
 
