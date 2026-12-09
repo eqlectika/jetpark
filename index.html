@@ -1917,6 +1917,175 @@ centerSpecs.forEach((spec) => {
   scene.add(group);
   centerObjects.push({ spec, dir, baseR, up, group });
 });
+/* =========================================================
+   CHRISTMAS TREE (WIREFRAME OUTER NORTH POLE)
+   ========================================================= */
+const ENABLE_XMAS_TREE = true;
+let christmasTreeGroup = null;
+let christmasTreeBlinkTimer = 0;
+const xmasBulbMaterials = [];
+
+function createChristmasTree(){
+  if (christmasTreeGroup) return christmasTreeGroup;
+
+  const group = new THREE.Group();
+  group.name = 'OuterPoleChristmasTree';
+
+  // Позиция снаружи на верхнем полюсе (0, PLANET_RADIUS, 0)
+  const poleDir = new THREE.Vector3(0, 1, 0).normalize();
+  group.position.copy(poleDir).multiplyScalar(PLANET_RADIUS);
+  group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), poleDir);
+
+  const treeScale = 9.0;
+  const bodyHolder = new THREE.Group();
+  bodyHolder.scale.setScalar(treeScale);
+  group.add(bodyHolder);
+
+  // Ствол (каркас + контур)
+  const trunkGeo = new THREE.CylinderGeometry(0.26, 0.4, 1.4, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    emissive: 0x451a03,
+    emissiveIntensity: 0.4,
+    wireframe: true
+  });
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.y = 0.7;
+  trunk.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(trunkGeo, 15),
+    new THREE.LineBasicMaterial({ color: 0xd97706 })
+  ));
+  bodyHolder.add(trunk);
+
+  // Ярусы веток и иголок (каркасные конусы + яркие зелёные рёбра + лучи-иголки)
+  const foliageMeshMat = new THREE.MeshBasicMaterial({
+    color: 0x22c55e,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.75
+  });
+  const foliageEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x4ade80
+  });
+  const needleEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x86efac
+  });
+
+  const tiers = [
+    { rBottom: 2.8, h: 2.6, y: 2.1, radialSegs: 12, heightSegs: 4 },
+    { rBottom: 2.25, h: 2.3, y: 3.6, radialSegs: 10, heightSegs: 4 },
+    { rBottom: 1.7, h: 2.0, y: 4.9, radialSegs: 10, heightSegs: 3 },
+    { rBottom: 1.15, h: 1.7, y: 6.0, radialSegs: 8, heightSegs: 3 }
+  ];
+
+  tiers.forEach((t, idx) => {
+    const coneGeo = new THREE.ConeGeometry(t.rBottom, t.h, t.radialSegs, t.heightSegs, true);
+    const cone = new THREE.Mesh(coneGeo, foliageMeshMat);
+    cone.position.y = t.y;
+    cone.rotation.y = idx * 0.35;
+    cone.add(new THREE.LineSegments(new THREE.EdgesGeometry(coneGeo, 1), foliageEdgeMat));
+
+    // Дополнительные радиальные «иголки-ветки» по нижнему краю яруса
+    const needlePoints = [];
+    const baseRingY = -t.h * 0.5;
+    const spikesCount = t.radialSegs * 2;
+    for (let s = 0; s < spikesCount; s++){
+      const a = (s / spikesCount) * Math.PI * 2;
+      const rIn = t.rBottom * 0.78;
+      const rOut = t.rBottom * 1.14;
+      needlePoints.push(
+        new THREE.Vector3(Math.cos(a) * rIn, baseRingY + 0.12, Math.sin(a) * rIn),
+        new THREE.Vector3(Math.cos(a) * rOut, baseRingY - 0.14, Math.sin(a) * rOut)
+      );
+    }
+    const needlesGeo = new THREE.BufferGeometry().setFromPoints(needlePoints);
+    cone.add(new THREE.LineSegments(needlesGeo, needleEdgeMat));
+
+    bodyHolder.add(cone);
+  });
+
+  // Яркие каркасные шары-гирлянды
+  xmasBulbMaterials.length = 0;
+  const ornamentGeo = new THREE.IcosahedronGeometry(0.18, 0);
+  const bulbColors = [0xff3b30, 0xffcc00, 0x38bdf8, 0xf472b6, 0xfb923c];
+
+  for (let i = 0; i < 28; i++){
+    const angle = i * 1.15;
+    const progress = i / 28;
+    const yPos = 1.35 + progress * 5.25;
+    const radiusAtY = (1 - progress * 0.72) * 2.4;
+    const colHex = bulbColors[i % bulbColors.length];
+
+    const bulbMat = new THREE.MeshBasicMaterial({
+      color: colHex,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.95
+    });
+    xmasBulbMaterials.push({ mat: bulbMat, phase: i * 0.7 });
+
+    const bulb = new THREE.Mesh(ornamentGeo, bulbMat);
+    bulb.position.set(
+      Math.cos(angle) * radiusAtY,
+      yPos,
+      Math.sin(angle) * radiusAtY
+    );
+    bodyHolder.add(bulb);
+  }
+
+  // Звезда на вершине (двойной каркасный октаэдр)
+  const starGeo = new THREE.OctahedronGeometry(0.65, 0);
+  const starMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    wireframe: true
+  });
+  const star = new THREE.Mesh(starGeo, starMat);
+  star.position.y = 7.25;
+  star.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(starGeo, 1),
+    new THREE.LineBasicMaterial({ color: 0xffffff })
+  ));
+  bodyHolder.add(star);
+
+  // Локальная подсветка вокруг ёлки
+  const treeLight = new THREE.PointLight(0x86efac, 3.8, 260, 0);
+  treeLight.position.set(0, 4.2 * treeScale, 0);
+  group.add(treeLight);
+
+  group.userData.star = star;
+  group.userData.treeLight = treeLight;
+
+  scene.add(group);
+  christmasTreeGroup = group;
+  return group;
+}
+
+function removeChristmasTree(){
+  if (!christmasTreeGroup) return;
+  scene.remove(christmasTreeGroup);
+  christmasTreeGroup.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material){
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
+    }
+  });
+  xmasBulbMaterials.length = 0;
+  christmasTreeGroup = null;
+}
+
+function setChristmasTreeEnabled(enabled){
+  if (enabled){
+    createChristmasTree();
+  } else {
+    removeChristmasTree();
+  }
+}
+
+setChristmasTreeEnabled(ENABLE_XMAS_TREE);
 
 /* =========================================================
    RINGS
@@ -5263,6 +5432,16 @@ function animate(){
 
   for (const item of animatedGyroParts){
     item.obj.rotation.z += item.speed;
+  }
+  if (christmasTreeGroup){
+    christmasTreeBlinkTimer += dt * 4.0;
+    if (christmasTreeGroup.userData.star){
+      christmasTreeGroup.userData.star.rotation.y += 1.5 * dt;
+    }
+    for (let i = 0; i < xmasBulbMaterials.length; i++){
+      const item = xmasBulbMaterials[i];
+      item.mat.opacity = 0.45 + 0.55 * Math.sin(christmasTreeBlinkTimer + item.phase);
+    }
   }
 
 for (let i = 0; i < routeRings.length; i++){
