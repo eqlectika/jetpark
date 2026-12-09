@@ -2006,6 +2006,8 @@ function createChristmasTree(){
 
   // Яркие каркасные шары-гирлянды
   xmasBulbMaterials.length = 0;
+
+
   const ornamentGeo = new THREE.IcosahedronGeometry(0.18, 0);
   const bulbColors = [0xff3b30, 0xffcc00, 0x38bdf8, 0xf472b6, 0xfb923c];
 
@@ -2074,6 +2076,9 @@ function removeChristmasTree(){
     }
   });
   xmasBulbMaterials.length = 0;
+    lastXmasDropMs = 0;
+  flushXmasDropSession();
+
   christmasTreeGroup = null;
 }
 
@@ -2086,6 +2091,72 @@ function setChristmasTreeEnabled(enabled){
 }
 
 setChristmasTreeEnabled(ENABLE_XMAS_TREE);
+/* =========================================================
+   CHRISTMAS TREE AUTO TOKEN DROP
+   ========================================================= */
+const XMAS_DROP_RADIUS = 160;
+const XMAS_DROP_INTERVAL_MS = 1500;
+const XMAS_DROP_AMOUNT = 0.05;
+const XMAS_DROP_IDLE_MS = 1800;
+
+let lastXmasDropMs = 0;
+let xmasDropSession = null; // { amount, ticks, timer }
+const _xmasTreePos = new THREE.Vector3(0, PLANET_RADIUS, 0);
+
+function getChristmasTreeWorldPos(outVec){
+  if (christmasTreeGroup){
+    return outVec.copy(christmasTreeGroup.position);
+  }
+  return outVec.set(0, PLANET_RADIUS, 0);
+}
+
+function flushXmasDropSession(){
+  if (!xmasDropSession) return;
+  const sess = xmasDropSession;
+  if (sess.timer){
+    clearTimeout(sess.timer);
+    sess.timer = null;
+  }
+  xmasDropSession = null;
+
+  const total = Number(sess.amount.toFixed(2));
+  if (total > 0){
+    const label = sess.ticks > 1
+      ? `Christmas tree gift (${sess.ticks} ticks)`
+      : 'Christmas tree gift';
+    appendExpenseEntry(total, label);
+    saveEconomy();
+    if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show')){
+      renderExpenseHistory();
+    }
+  }
+}
+
+function queueXmasDrop(gainedAmt){
+  const actualDelta = recordTokenDelta(gainedAmt, 'Christmas tree gift', false, true);
+  if (actualDelta <= 0) return;
+
+  if (!xmasDropSession){
+    xmasDropSession = { amount: 0, ticks: 0, timer: null };
+  }
+  xmasDropSession.amount = Number((xmasDropSession.amount + actualDelta).toFixed(2));
+  xmasDropSession.ticks += 1;
+
+  if (xmasDropSession.timer) clearTimeout(xmasDropSession.timer);
+  xmasDropSession.timer = setTimeout(flushXmasDropSession, XMAS_DROP_IDLE_MS);
+}
+
+function updateChristmasTreeDrop(nowMs){
+  if (!christmasTreeGroup) return;
+  if (nowMs - lastXmasDropMs < XMAS_DROP_INTERVAL_MS) return;
+
+  getChristmasTreeWorldPos(_xmasTreePos);
+  const distSq = player.position.distanceToSquared(_xmasTreePos);
+  if (distSq > XMAS_DROP_RADIUS * XMAS_DROP_RADIUS) return;
+
+  lastXmasDropMs = nowMs;
+  queueXmasDrop(XMAS_DROP_AMOUNT);
+}
 
 /* =========================================================
    RINGS
@@ -2995,6 +3066,8 @@ window.addEventListener('pagehide', () => {
   stopBankBuilding();
   flushHackSession();
   flushBeamMintSession();
+    flushXmasDropSession();
+
 
   for (const key of Array.from(incomingHackSessions.keys())){
     flushIncomingHack(key);
@@ -5455,6 +5528,8 @@ for (let i = 0; i < routeRings.length; i++){
     updateRouteRingsFade(nowMs);
     updateAutoHack(nowMs);
     updateCentralCrystal(nowMs, dt); 
+        updateChristmasTreeDrop(nowMs);
+
     syncReticleBankHackState();
     updateBanksAttackPlayer(nowMs);
     updatePlayerShellReflection(nowMs);
