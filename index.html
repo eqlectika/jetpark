@@ -4083,9 +4083,11 @@ function updateBanksAttackPlayer(nowMs){
   const nearbyBanks = [];
   let totalTokensNearby = 0;
 
-  for (const bank of banks){
-    if (bank.side === -1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R) continue;
+    for (const bank of banks){
+    if (bank.side !== 1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R) continue;
     getBankWorldPosition(bank, _tmpVec3);
+    if (_tmpVec3.length() < PLANET_BOUNDARY_R) continue;
+
     const dist = player.position.distanceTo(_tmpVec3);
     if (dist <= BANK_HACK_RANGE){
       const bTok = Math.max(0, Number(bank.tokens || 0));
