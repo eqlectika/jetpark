@@ -5208,6 +5208,8 @@ const GLIDE_DRAG_COEFF = 0.0045;
 const WATER_SKIM_MAX_SINK = 0.09;
 
 let isGlidingMode = false;
+let landed = false;
+
 const _aeroUp = new THREE.Vector3();
 const _aeroForward = new THREE.Vector3();
 const _aeroRight = new THREE.Vector3();
@@ -5390,33 +5392,38 @@ function animate(){
   if (keys['ArrowUp']){ angularVelocityX -= TURN_SPEED; hasControlInput = true; }
   if (keys['ArrowDown']){ angularVelocityX += TURN_SPEED; hasControlInput = true; }
 
-  if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(touchJoystick.moveY) > 0.02)){
-    angularVelocityX += touchJoystick.moveY * TOUCH_TURN_SPEED;
-    angularVelocityZ -= touchJoystick.moveX * TOUCH_TURN_SPEED;
-    hasControlInput = true;
-  }
+const inCoreCrystal = isPositionInsideCoreCrystal(player.position);
+const thrustScale = inCoreCrystal ? 0.85 : (inWater ? WATER_THRUST_FACTOR : 1.0);
 
-  angularVelocityX *= DAMPING_TURN;
-  angularVelocityZ *= DAMPING_TURN;
+let signedThrust = 0;
+if (keys['Space']){
+  signedThrust = FLY_SPEED * (superThrust ? 2.0 : 1.0) * thrustScale;
+  hasControlInput = true;
+} else if (keys['KeyB']){
+  signedThrust = -FLY_SPEED * (superThrust ? 2.0 : 1.0) * thrustScale;
+  hasControlInput = true;
+} else if (Math.abs(currentThrottle) > 0.02){
+  signedThrust = FLY_SPEED * currentThrottle * thrustScale;
+  hasControlInput = true;
+}
 
-  _tmpEuler.set(angularVelocityX, 0, angularVelocityZ);
-  _tmpQuat1.setFromEuler(_tmpEuler);
-  player.quaternion.multiply(_tmpQuat1);
+if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(touchJoystick.moveY) > 0.02)){
+  angularVelocityX += touchJoystick.moveY * TOUCH_TURN_SPEED;
+  angularVelocityZ -= touchJoystick.moveX * TOUCH_TURN_SPEED;
+  hasControlInput = true;
+}
 
-  const inCoreCrystal = isPositionInsideCoreCrystal(player.position);
-  const thrustScale = inCoreCrystal ? 0.85 : (inWater ? WATER_THRUST_FACTOR : 1.0);
+if (hasControlInput || Math.abs(signedThrust) > 1e-6){
+  landed = false;
+}
 
-  let signedThrust = 0;
-  if (keys['Space']){
-    signedThrust = FLY_SPEED * (superThrust ? 2.0 : 1.0) * thrustScale;
-    hasControlInput = true;
-  } else if (keys['KeyB']){
-    signedThrust = -FLY_SPEED * (superThrust ? 2.0 : 1.0) * thrustScale;
-    hasControlInput = true;
-  } else if (Math.abs(currentThrottle) > 0.02){
-    signedThrust = FLY_SPEED * currentThrottle * thrustScale;
-    hasControlInput = true;
-  }
+angularVelocityX *= DAMPING_TURN;
+angularVelocityZ *= DAMPING_TURN;
+
+_tmpEuler.set(angularVelocityX, 0, angularVelocityZ);
+_tmpQuat1.setFromEuler(_tmpEuler);
+player.quaternion.multiply(_tmpQuat1);
+
 
   _tmpVec1.set(0, 1, 0).applyQuaternion(player.quaternion);
 
@@ -5424,16 +5431,23 @@ function animate(){
     velocity.addScaledVector(_tmpVec1, signedThrust);
   }
 
-  const hasUpwardThrust = signedThrust > 0;
-  computeGravity(player.position, inWater, _gravityVec);
-  applyPendulumSelfLeveling(hasControlInput, _gravityVec);
+const hasUpwardThrust = signedThrust > 0;
+computeGravity(player.position, inWater, _gravityVec);
+applyPendulumSelfLeveling(hasControlInput, _gravityVec);
+
+let glidingNow = false;
+if (!landed){
   velocity.add(_gravityVec);
-  const glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec);
+  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
-
   player.position.add(velocity);
+} else {
+  velocity.set(0, 0, 0);
+  isGlidingMode = false;
+}
 
-  if (!hasControlInput){
+if (!hasControlInput && !landed){
+
     const rNow = player.position.length();
     const minFreeGap = 6.0;
     if (rNow > 0.001 && Math.abs(rNow - PLANET_RADIUS) < minFreeGap){
@@ -5451,26 +5465,12 @@ function animate(){
     }
   }
 
-  if (glidingNow){
-    // При планировании посадка на сушу сохраняет тангенциальное скольжение до остановки
-    _tmpVec1.copy(velocity);
-    if (resolveSolidTerrainCollision(player.position, velocity, 0.5)){
-      const rHit = player.position.length();
-      if (rHit > 0.001){
-        _tmpVec2.copy(player.position).divideScalar(rHit);
-        const radComp = _tmpVec1.dot(_tmpVec2);
-        _tmpVec1.addScaledVector(_tmpVec2, -radComp).multiplyScalar(0.92);
-        if (_tmpVec1.length() >= GLIDE_MIN_SPEED){
-          velocity.copy(_tmpVec1);
-        } else {
-          velocity.set(0, 0, 0);
-          isGlidingMode = false;
-        }
-      }
-    }
-  } else {
-    resolveSolidTerrainCollision(player.position, velocity, 0.5);
-  }
+if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
+  velocity.set(0, 0, 0);
+  isGlidingMode = false;
+  landed = true;
+}
+
 
   player.updateMatrixWorld();
   camera.updateMatrixWorld();
