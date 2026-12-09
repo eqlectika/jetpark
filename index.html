@@ -2096,7 +2096,7 @@ setChristmasTreeEnabled(ENABLE_XMAS_TREE);
    ========================================================= */
 const XMAS_DROP_RADIUS = 160;
 const XMAS_DROP_INTERVAL_MS = 1500;
-const XMAS_DROP_AMOUNT = 0.5;
+const XMAS_DROP_AMOUNT = 0.05;
 const XMAS_DROP_IDLE_MS = 1800;
 
 let lastXmasDropMs = 0;
@@ -4084,11 +4084,9 @@ function updateBanksAttackPlayer(nowMs){
   let totalTokensNearby = 0;
 
   for (const bank of banks){
-    if (isBankInsidePlanet(bank)) continue;
+    if (bank.side === -1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R) continue;
     getBankWorldPosition(bank, _tmpVec3);
-    if (_tmpVec3.length() < PLANET_BOUNDARY_R) continue;
     const dist = player.position.distanceTo(_tmpVec3);
-
     if (dist <= BANK_HACK_RANGE){
       const bTok = Math.max(0, Number(bank.tokens || 0));
       nearbyBanks.push({ bank, tokens: bTok });
