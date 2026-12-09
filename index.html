@@ -4084,8 +4084,9 @@ function updateBanksAttackPlayer(nowMs){
   let totalTokensNearby = 0;
 
     for (const bank of banks){
-    if (bank.side !== 1 || Number(bank.surfaceR || PLANET_RADIUS) < PLANET_BOUNDARY_R) continue;
+    if (isBankInsidePlanet(bank)) continue;
     getBankWorldPosition(bank, _tmpVec3);
+
     if (_tmpVec3.length() < PLANET_BOUNDARY_R) continue;
 
     const dist = player.position.distanceTo(_tmpVec3);
