@@ -1787,7 +1787,68 @@ solidTerrainMat.onBeforeCompile = (shader) => {
 const solidOuterMesh = new THREE.Mesh(solidOuterGeo, solidTerrainMat);
 const solidInnerMesh = new THREE.Mesh(solidInnerGeo, solidTerrainMat);
 planetShellGroup.add(solidOuterMesh, solidInnerMesh);
+function createStratosphereMaterial(baseColorHex, rimColorHex){
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: waterTimeUniform,
+      uBaseColor: { value: new THREE.Color(baseColorHex) },
+      uRimColor: { value: new THREE.Color(rimColorHex) },
+      uFade: { value: 1.0 }
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      uniform float uTime;
+      uniform vec3 uBaseColor;
+      uniform vec3 uRimColor;
+      uniform float uFade;
+      void main(){
+        if (uFade <= 0.005) discard;
+        vec3 n = normalize(vWorldNormal);
+        vec3 v = normalize(cameraPosition - vWorldPos);
+        float ndotv = abs(dot(n, v));
 
+        // Свечение сильнее по касательной к границе слоя и при приближении камеры к оболочке
+        float rim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.2);
+        float distToShell = abs(length(cameraPosition) - length(vWorldPos));
+        float proximity = 1.0 - smoothstep(40.0, 950.0, distToShell);
+
+        // Тонкие слоистые волны стратосферы
+        float bandA = 0.5 + 0.5 * sin(vWorldPos.y * 0.012 + uTime * 0.6);
+        float bandB = 0.5 + 0.5 * cos((vWorldPos.x - vWorldPos.z) * 0.009 - uTime * 0.45);
+        float mist = mix(0.65, 1.0, bandA * 0.6 + bandB * 0.4);
+
+        vec3 col = mix(uBaseColor, uRimColor, rim) * mist;
+        float alpha = clamp((rim * 0.22 + proximity * 0.14) * mist * uFade, 0.0, 0.34);
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+  });
+}
+
+// Внешняя граница стратосферы (высота 9000 — начало падения к поверхности)
+const outerStratosphereMat = createStratosphereMaterial(0x1d4ed8, 0x38bdf8);
+const outerStratosphereMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(PLANET_RADIUS + 1200, 72, 54),
+  outerStratosphereMat
+);
+
+planetShellGroup.add(outerStratosphereMesh);
 function resolveSolidTerrainCollision(pos, vel, clearance = 0.45){
   const r = pos.length();
   if (r < 0.001) return false;
@@ -4467,6 +4528,10 @@ function updateCentralCrystal(nowMs, dt){
   clusters.sort((a, b) => b.weight - a.weight);
   const activeClusters = clusters.slice(0, MAX_AURORA_BEAMS);
   const currentRadius = getEffectiveCoreCrystalRadius();
+if (typeof innerStratosphereMesh !== 'undefined'){
+  innerStratosphereMesh.visible = coreCrystalGroup.visible;
+  innerStratosphereMesh.scale.setScalar(currentRadius);
+}
 
   for (let i = 0; i < auroraBeamSlots.length; i++){
     const slot = auroraBeamSlots[i];
@@ -5208,7 +5273,20 @@ const GLIDE_DRAG_COEFF = 0.0045;
 const WATER_SKIM_MAX_SINK = 0.09;
 
 let isGlidingMode = false;
+let smoothCamLookWeight = 0;
+let glideBlend = 0; // 0 — режим тяги, 1 — установившееся планирование
 let landed = false;
+
+function forceStopAfterLanding(){
+  velocity.set(0, 0, 0);
+  angularVelocityX = 0;
+  angularVelocityZ = 0;
+  currentThrottle = 0;
+  glideBlend = 0;
+  smoothCamLookWeight = 0;
+  isGlidingMode = false;
+  landed = true;
+}
 
 const _aeroUp = new THREE.Vector3();
 const _aeroForward = new THREE.Vector3();
@@ -5243,21 +5321,21 @@ function getPaperPlaneWorldQuaternion(outQuat){
   return outQuat.setFromRotationMatrix(_aeroRotMat);
 }
 
-function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec){
+function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec, dt){
   const gravLen = gravityVec.length();
   const speed = velocity.length();
 
-  // В невесомости, внутри кристалла или при активной тяге вверх — исходный режим
-  if (hasUpwardThrust || inCoreCrystal || gravLen < 1e-7){
-    isGlidingMode = false;
-    return false;
-  }
+  const canGlide = !hasUpwardThrust && !inCoreCrystal && gravLen >= 1e-7 && speed > GLIDE_MIN_SPEED * 0.5;
+  const targetBlend = canGlide ? 1 : 0;
 
-  // Переход в свободное падение / планирование
-  if (!isGlidingMode && speed > GLIDE_MIN_SPEED){
-    isGlidingMode = true;
-  }
-  if (!isGlidingMode) return false;
+  // Плавный вход в планирование (около 0.7 с) и более быстрый выход при подаче тяги
+  const blendRate = targetBlend > glideBlend ? 2.6 : 6.0;
+  glideBlend += (targetBlend - glideBlend) * (1 - Math.exp(-blendRate * dt));
+  if (glideBlend < 0.001 && !canGlide) glideBlend = 0;
+  if (glideBlend > 0.999 && canGlide) glideBlend = 1;
+
+  isGlidingMode = glideBlend > 0.05;
+  if (glideBlend <= 0.001) return false;
 
   // Единичный вектор «вверх от поверхности» (противоположен гравитации)
   _aeroUp.copy(gravityVec).divideScalar(-gravLen);
@@ -5266,14 +5344,14 @@ function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gr
   camera.updateMatrixWorld();
   _aeroForward.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_tmpQuat1)).normalize();
 
-  // Разложение текущей скорости на вертикальную (по нормали) и горизонтальную (вдоль поверхности)
-  const vRadial = velocity.dot(_aeroUp); // < 0 при падении к поверхности
-  _tmpVec2.copy(velocity).addScaledVector(_aeroUp, -vRadial); // горизонтальная скорость
+  // Разложение текущей скорости на вертикальную и горизонтальную составляющие
+  const vRadial = velocity.dot(_aeroUp);
+  _tmpVec2.copy(velocity).addScaledVector(_aeroUp, -vRadial);
   const vHoriz = _tmpVec2.length();
 
-  // 1. Эффект крыла: при снижении (vRadial < 0) часть вертикального импульса переходит в горизонтальный полёт по направлению взгляда
+  // 1. Плавный эффект крыла: часть скорости снижения переходит в поступательный полёт
   const sinkSpeed = Math.max(0, -vRadial);
-  if (sinkSpeed > 0.002 || vHoriz > 0.02){
+  if (sinkSpeed > 0.001 || vHoriz > 0.015){
     const forwardHorizon = _tmpVec3.copy(_aeroForward).addScaledVector(_aeroUp, -_aeroForward.dot(_aeroUp));
     if (forwardHorizon.lengthSq() > 1e-6){
       forwardHorizon.normalize();
@@ -5281,29 +5359,33 @@ function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gr
       forwardHorizon.copy(_tmpVec2).divideScalar(vHoriz);
     }
 
-    // Подъёмная сила крыла компенсирует падение и толкает вперёд по глиссаде
-    const liftTransfer = Math.min(sinkSpeed * 0.65, (sinkSpeed * sinkSpeed + vHoriz * vHoriz) * GLIDE_WING_LIFT);
+    const rawLift = Math.min(sinkSpeed * 0.65, (sinkSpeed * sinkSpeed + vHoriz * vHoriz) * GLIDE_WING_LIFT);
+    const liftTransfer = rawLift * glideBlend;
     velocity.addScaledVector(_aeroUp, liftTransfer * 0.82);
     velocity.addScaledVector(forwardHorizon, liftTransfer * 0.72);
   }
 
-  // 2. Аэродинамическое сопротивление среды (квадратичное по скорости)
-  const dragFactor = Math.max(0.92, 1.0 - GLIDE_DRAG_COEFF * speed);
-  velocity.multiplyScalar(dragFactor);
+  // 2. Плавное аэродинамическое сопротивление среды
+  const glideDragFactor = Math.max(0.92, 1.0 - GLIDE_DRAG_COEFF * speed);
+  const effectiveDrag = THREE.MathUtils.lerp(1.0, glideDragFactor, glideBlend);
+  velocity.multiplyScalar(effectiveDrag);
 
-  // 3. Скольжение по поверхности водного слоя при пологой глиссаде
+  // 3. Мягкое скольжение по водному слою
   if (inWater){
     const vRadWater = velocity.dot(_aeroUp);
     if (vRadWater < 0 && Math.abs(vRadWater) <= WATER_SKIM_MAX_SINK && vHoriz > 0.03){
-      // Гидроглиссирование: гасим погружение, сохраняя скольжение по воде
-      velocity.addScaledVector(_aeroUp, -vRadWater * 0.78);
+      velocity.addScaledVector(_aeroUp, -vRadWater * 0.45 * glideBlend);
     }
   }
 
-  // 4. Остановка и возврат в исходный режим
-  if (velocity.length() < GLIDE_MIN_SPEED && (inWater || Math.abs(player.position.length() - PLANET_RADIUS) < 42)){
-    velocity.set(0, 0, 0);
-    isGlidingMode = false;
+  // 4. Плавное затухание остаточной скорости у поверхности
+  if (speed < GLIDE_MIN_SPEED && (inWater || Math.abs(player.position.length() - PLANET_RADIUS) < 42)){
+    velocity.multiplyScalar(Math.pow(0.85, dt * 60));
+    if (velocity.length() < 0.002){
+      velocity.set(0, 0, 0);
+      glideBlend = 0;
+      isGlidingMode = false;
+    }
   }
 
   return isGlidingMode;
@@ -5360,7 +5442,13 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 function applyWireframeMode(){
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
-    if (obj === waterOuterMesh || obj === waterInnerMesh || obj === coreCrystalMesh || (obj.material && obj.material.uniforms && obj.material.uniforms.uStrength)) return;
+if (
+  obj === waterOuterMesh ||
+  obj === waterInnerMesh ||
+  obj === coreCrystalMesh ||
+  obj === outerStratosphereMesh ||
+  (obj.material && obj.material.uniforms && obj.material.uniforms.uStrength)
+) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
       if (!m || !('wireframe' in m)) return;
@@ -5413,7 +5501,13 @@ if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(to
   hasControlInput = true;
 }
 
-if (hasControlInput || Math.abs(signedThrust) > 1e-6){
+if (landed){
+  if (Math.abs(signedThrust) > 1e-6){
+    landed = false;
+  } else {
+    forceStopAfterLanding();
+  }
+} else if (hasControlInput || Math.abs(signedThrust) > 1e-6){
   landed = false;
 }
 
@@ -5438,14 +5532,12 @@ applyPendulumSelfLeveling(hasControlInput, _gravityVec);
 let glidingNow = false;
 if (!landed){
   velocity.add(_gravityVec);
-  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec);
+  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec, dt);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
 } else {
-  velocity.set(0, 0, 0);
-  isGlidingMode = false;
+  forceStopAfterLanding();
 }
-
 if (!hasControlInput && !landed){
 
     const rNow = player.position.length();
@@ -5466,9 +5558,7 @@ if (!hasControlInput && !landed){
   }
 
 if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
-  velocity.set(0, 0, 0);
-  isGlidingMode = false;
-  landed = true;
+  forceStopAfterLanding();
 }
 
 
@@ -5486,23 +5576,32 @@ if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
     player.position.z += dzg;
   }
 
-  const speed = velocity.length();
-  const minSpeedForLook = inWater ? 0.01 : (isGlidingMode ? GLIDE_MIN_SPEED : 0.05);
-  if (speed > minSpeedForLook){
+const speed = velocity.length();
+  const speedThreshold = inWater ? 0.008 : 0.015;
+  const speedBlend = THREE.MathUtils.smoothstep(speed, speedThreshold, speedThreshold + 0.08);
+
+  if (speed > 1e-5){
     _tmpQuat2.copy(player.quaternion).invert();
     _camLookDir.copy(velocity).divideScalar(speed).applyQuaternion(_tmpQuat2).normalize();
-    const lookWeight = isGlidingMode
-      ? Math.min(0.92, 0.35 + speed * 0.85)
-      : (inWater ? Math.min(0.85, speed * 1.4) : Math.min(0.65, speed * 0.4) * 0.65);
-    _camLookDir.lerp(_camForwardBase, 1 - lookWeight).normalize();
+
+    const baseWeight = isGlidingMode
+      ? Math.min(0.75, 0.22 + speed * 0.55)
+      : (inWater ? Math.min(0.70, speed * 1.0) : Math.min(0.50, speed * 0.30) * 0.65);
+    const targetLookWeight = baseWeight * speedBlend;
+
+    const weightRate = targetLookWeight > smoothCamLookWeight ? 1.8 : 1.3;
+    smoothCamLookWeight += (targetLookWeight - smoothCamLookWeight) * (1 - Math.exp(-weightRate * dt));
+
+    _camLookDir.lerp(_camForwardBase, 1 - smoothCamLookWeight).normalize();
   } else {
+    smoothCamLookWeight += (0 - smoothCamLookWeight) * (1 - Math.exp(-1.3 * dt));
     _camLookDir.copy(_camForwardBase);
   }
 
-  _camSmoothDir.lerp(_camLookDir, 1 - Math.exp(-6 * dt)).normalize();
+  const dirSmoothRate = THREE.MathUtils.lerp(1.1, 2.2, smoothCamLookWeight);
+  _camSmoothDir.lerp(_camLookDir, 1 - Math.exp(-dirSmoothRate * dt)).normalize();
   _camTargetQuat.setFromUnitVectors(_camForwardBase, _camSmoothDir);
-  camera.quaternion.slerp(_camTargetQuat, 1 - Math.exp(-10 * dt));
-
+  camera.quaternion.slerp(_camTargetQuat, 1 - Math.exp(-3.5 * dt));
   for (const item of animatedGyroParts){
     item.obj.rotation.z += item.speed;
   }
