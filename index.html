@@ -5306,6 +5306,10 @@ const GLIDE_MIN_SPEED = 0.015;
 const GLIDE_WING_LIFT = 0.042;
 const GLIDE_DRAG_COEFF = 0.0045;
 const WATER_SKIM_MAX_SINK = 0.09;
+const GAZE_STEER_STRENGTH = 0.22;
+const GAZE_MAX_BLEND = 0.35;
+const _gazeWorldDir = new THREE.Vector3();
+const _velDir = new THREE.Vector3();
 
 let isGlidingMode = false;
 let smoothCamLookWeight = 0;
@@ -5681,6 +5685,18 @@ const speed = velocity.length();
   _camTargetQuat.setFromUnitVectors(_camForwardBase, _camSmoothDir);
   camera.quaternion.slerp(_camTargetQuat, 1 - Math.exp(-1.1 * dt));
   
+  const moveSpeed = velocity.length();
+  if (!landed && moveSpeed > 0.015){
+    _gazeWorldDir.copy(_camSmoothDir).applyQuaternion(player.quaternion).normalize();
+    _velDir.copy(velocity).divideScalar(moveSpeed);
+
+    const alignment = Math.max(0, _velDir.dot(_gazeWorldDir));
+    const gazeFactor = Math.min(GAZE_MAX_BLEND, GAZE_STEER_STRENGTH * dt * (0.4 + 0.6 * alignment));
+    if (gazeFactor > 0){
+      _velDir.lerp(_gazeWorldDir, gazeFactor).normalize();
+      velocity.copy(_velDir).multiplyScalar(moveSpeed);
+    }
+  }
 
 
   for (const item of animatedGyroParts){
