@@ -722,8 +722,8 @@ const BANK_MAX_DRAIN_PER_PLAYER = 0.01;
 const BANK_AIM_RANGE = 120;
 const BANK_AIM_COS = AUTO_RING_COS;
 const BANK_HACK_ENTRY_RATE = 0.05;
-const BANK_HACK_ENTRY_STEP = 0.1;
-const BANK_HACK_DRAIN_STEP = 0.5;
+const BANK_HACK_ENTRY_STEP = 0.05;
+const BANK_HACK_DRAIN_STEP = 0.1;
 
 const PEER_HACK_AMOUNT = 0.01;
 const PLANET_BOUNDARY_R = PLANET_RADIUS;
@@ -1804,11 +1804,8 @@ function resolveSolidTerrainCollision(pos, vel, clearance = 0.45){
     const targetR = distToOuter <= distToInner ? paddedOuter : paddedInner;
     pos.copy(_tmpVec2).multiplyScalar(targetR);
     vel.set(0, 0, 0);
-    angularVelocityX = 0;
-    angularVelocityZ = 0;
     return true;
   }
-
   return false;
 }
 
@@ -2099,7 +2096,7 @@ setChristmasTreeEnabled(ENABLE_XMAS_TREE);
    ========================================================= */
 const XMAS_DROP_RADIUS = 160;
 const XMAS_DROP_INTERVAL_MS = 1500;
-const XMAS_DROP_AMOUNT = 0.5;
+const XMAS_DROP_AMOUNT = 0.05;
 const XMAS_DROP_IDLE_MS = 1800;
 
 let lastXmasDropMs = 0;
@@ -3795,16 +3792,17 @@ attackBtn.addEventListener('pointermove', (e) => {
     if (bankLongPressTimer){ clearTimeout(bankLongPressTimer); bankLongPressTimer = null; }
   }
   if (bankPressMoved){
-    const nx = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - bankBtnDrag.ox));
-    const ny = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - bankBtnDrag.oy));
+    
+const nx = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - bankBtnDrag.ox));
+const ny = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - bankBtnDrag.oy));
+
 
     reticleWrapEl.style.left = nx + 'px';
     reticleWrapEl.style.top = ny + 'px';
     reticleWrapEl.style.right = 'auto';
     reticleWrapEl.style.bottom = 'auto';
-    store.set('reticle_pos', { left: nx, top: ny });
   }
-
+  store.set('reticle_pos', { left: nx, top: ny });
 
 });
 
@@ -5284,10 +5282,9 @@ function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gr
     }
 
     // Подъёмная сила крыла компенсирует падение и толкает вперёд по глиссаде
-const liftTransfer = Math.min(sinkSpeed * 0.45, (sinkSpeed * sinkSpeed + vHoriz * vHoriz) * (GLIDE_WING_LIFT * 0.6));
-velocity.addScaledVector(_aeroUp, liftTransfer * 0.65);
-velocity.addScaledVector(forwardHorizon, liftTransfer * 0.35);
-
+    const liftTransfer = Math.min(sinkSpeed * 0.65, (sinkSpeed * sinkSpeed + vHoriz * vHoriz) * GLIDE_WING_LIFT);
+    velocity.addScaledVector(_aeroUp, liftTransfer * 0.82);
+    velocity.addScaledVector(forwardHorizon, liftTransfer * 0.72);
   }
 
   // 2. Аэродинамическое сопротивление среды (квадратичное по скорости)
@@ -5341,41 +5338,24 @@ function computeGravity(pos, inWater, outVec){
 }
 
 
-function applyPendulumSelfLeveling(hasControlInput, gravityVec, dt){
+function applyPendulumSelfLeveling(hasControlInput, gravityVec){
+  if (hasControlInput) return;
   if (gravityVec.lengthSq() < 1e-10) return;
 
-  // Во время активного наклона не мешаем доворачивать
-  if (hasControlInput){
-    const activeDamp = Math.exp(-1.5 * dt);
-    angularVelocityX *= activeDamp;
-    angularVelocityZ *= activeDamp;
-    return;
-  }
-
-  // Направление «вверх» от поверхности (противоположно гравитации)
-  _tmpVec1.copy(gravityVec).normalize().negate();
-
-  // Текущий «вверх» игрока (локальная ось Y)
-  _tmpVec2.set(0, 1, 0).applyQuaternion(player.quaternion).normalize();
-
-  // Поворот от текущего «вверх» к горизонтальному «вверх» относительно гравитации
-  _tmpQuat1.setFromUnitVectors(_tmpVec2, _tmpVec1);
+  _tmpVec1.copy(gravityVec).normalize();
+  _tmpVec2.copy(_tmpVec1).negate();
+  _tmpVec3.set(0, 1, 0).applyQuaternion(player.quaternion).normalize();
+  _tmpQuat1.setFromUnitVectors(_tmpVec3, _tmpVec2);
 
   const gravStrength = Math.min(1, gravityVec.length() / Math.max(GRAVITY, 1e-6));
-  const alignmentCos = THREE.MathUtils.clamp(_tmpVec2.dot(_tmpVec1), -1, 1);
-  const tiltFactor = Math.sqrt(Math.max(0, 1 - alignmentCos * alignmentCos));
-  const rate = 0.85;
-  const blend = (1 - Math.exp(-rate * dt)) * gravStrength * (0.2 + 0.8 * tiltFactor);
+  const stepFactor = 0.0055 * gravStrength;
 
-  _tmpQuat2.identity().slerp(_tmpQuat1, Math.min(1, blend));
-  player.quaternion.premultiply(_tmpQuat2).normalize();
+  _tmpQuat2.identity().slerp(_tmpQuat1, stepFactor);
+  player.quaternion.premultiply(_tmpQuat2);
 
-  const angDamp = Math.exp(-4.5 * dt);
-  angularVelocityX *= angDamp;
-  angularVelocityZ *= angDamp;
+  angularVelocityX *= 0.985;
+  angularVelocityZ *= 0.985;
 }
-
-
 
 function applyWireframeMode(){
   scene.traverse(obj => {
@@ -5428,9 +5408,8 @@ if (keys['Space']){
 }
 
 if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(touchJoystick.moveY) > 0.02)){
-  const turnBoost = dt * 60;
-  angularVelocityX += touchJoystick.moveY * TOUCH_TURN_SPEED * 1.8 * turnBoost;
-  angularVelocityZ -= touchJoystick.moveX * TOUCH_TURN_SPEED * 1.8 * turnBoost;
+  angularVelocityX += touchJoystick.moveY * TOUCH_TURN_SPEED;
+  angularVelocityZ -= touchJoystick.moveX * TOUCH_TURN_SPEED;
   hasControlInput = true;
 }
 
@@ -5441,10 +5420,9 @@ if (hasControlInput || Math.abs(signedThrust) > 1e-6){
 angularVelocityX *= DAMPING_TURN;
 angularVelocityZ *= DAMPING_TURN;
 
-_tmpEuler.set(angularVelocityX * 1.35, 0, angularVelocityZ * 1.35);
+_tmpEuler.set(angularVelocityX, 0, angularVelocityZ);
 _tmpQuat1.setFromEuler(_tmpEuler);
 player.quaternion.multiply(_tmpQuat1);
-
 
 
   _tmpVec1.set(0, 1, 0).applyQuaternion(player.quaternion);
@@ -5453,43 +5431,45 @@ player.quaternion.multiply(_tmpQuat1);
     velocity.addScaledVector(_tmpVec1, signedThrust);
   }
 
-
 const hasUpwardThrust = signedThrust > 0;
 computeGravity(player.position, inWater, _gravityVec);
-applyPendulumSelfLeveling(hasControlInput, _gravityVec, dt);
+applyPendulumSelfLeveling(hasControlInput, _gravityVec);
 
 let glidingNow = false;
 if (!landed){
   velocity.add(_gravityVec);
-
-  if (!hasControlInput && Math.abs(signedThrust) <= 1e-6){
-    const rLen = player.position.length();
-    if (rLen > 0.001){
-      _tmpVec2.copy(player.position).divideScalar(rLen);
-      const radialSpeed = velocity.dot(_tmpVec2);
-      // Оставляем только радиальную составляющую (падение/подъём), гасим горизонтальный снос
-      velocity.copy(_tmpVec2).multiplyScalar(radialSpeed * 0.92);
-    }
-  }
-
+  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
 } else {
   velocity.set(0, 0, 0);
-  angularVelocityX = 0;
-  angularVelocityZ = 0;
   isGlidingMode = false;
 }
 
+if (!hasControlInput && !landed){
+
+    const rNow = player.position.length();
+    const minFreeGap = 6.0;
+    if (rNow > 0.001 && Math.abs(rNow - PLANET_RADIUS) < minFreeGap){
+      _tmpVec2.copy(player.position).divideScalar(rNow);
+      const pushOut = rNow >= PLANET_RADIUS;
+      const safeR = pushOut ? (PLANET_RADIUS + minFreeGap) : (PLANET_RADIUS - minFreeGap);
+      player.position.copy(_tmpVec2).multiplyScalar(safeR);
+
+      const radialVel = velocity.dot(_tmpVec2);
+      if (pushOut && radialVel < 0){
+        velocity.addScaledVector(_tmpVec2, -radialVel);
+      } else if (!pushOut && radialVel > 0){
+        velocity.addScaledVector(_tmpVec2, -radialVel);
+      }
+    }
+  }
 
 if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
   velocity.set(0, 0, 0);
-  angularVelocityX = 0;
-  angularVelocityZ = 0;
   isGlidingMode = false;
   landed = true;
 }
-
 
 
   player.updateMatrixWorld();
@@ -5506,16 +5486,14 @@ if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
     player.position.z += dzg;
   }
 
-  const speed = landed ? 0 : velocity.length();
+  const speed = velocity.length();
   const minSpeedForLook = inWater ? 0.01 : (isGlidingMode ? GLIDE_MIN_SPEED : 0.05);
-  if (!landed && speed > minSpeedForLook){
-
+  if (speed > minSpeedForLook){
     _tmpQuat2.copy(player.quaternion).invert();
     _camLookDir.copy(velocity).divideScalar(speed).applyQuaternion(_tmpQuat2).normalize();
-const lookWeight = isGlidingMode
-  ? Math.min(0.35, 0.12 + speed * 0.3)
-  : (inWater ? Math.min(0.65, speed * 1.1) : Math.min(0.5, speed * 0.35) * 0.6);
-
+    const lookWeight = isGlidingMode
+      ? Math.min(0.92, 0.35 + speed * 0.85)
+      : (inWater ? Math.min(0.85, speed * 1.4) : Math.min(0.65, speed * 0.4) * 0.65);
     _camLookDir.lerp(_camForwardBase, 1 - lookWeight).normalize();
   } else {
     _camLookDir.copy(_camForwardBase);
