@@ -2383,9 +2383,14 @@ const backgroundPlanets = [];
    ========================================================= */
 const BROKER_URLS = [
   'wss://test.mosquitto.org:8081/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt'
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://public.m2m.io:8883/mqtt'
 ];
-let currentBrokerIdx = 0;const TOPIC = 'outside_in_planet/megacity/v1';
+let brokerIndex = 0;
+let reconnectTimer = null;
+let currentBrokerIdx = 0;
+let mqttReconnectTimer = null;
+const TOPIC = 'outside_in_planet/megacity/v1';
 const LIVE_MSG_MAX_AGE_MS = 25000;
 const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -2769,7 +2774,10 @@ function connectMqttBroker(){
     updatePresenceUI();
     return;
   }
-
+  if (mqttReconnectTimer){
+    clearTimeout(mqttReconnectTimer);
+    mqttReconnectTimer = null;
+  }
   if (mqttClient){
     try{ mqttClient.removeAllListeners(); mqttClient.end(true); }catch{}
     mqttClient = null;
@@ -2780,7 +2788,7 @@ function connectMqttBroker(){
   try{
     mqttClient = mqtt.connect(brokerUrl, {
       clientId,
-      reconnectPeriod: 3000,
+      reconnectPeriod: 0,
       connectTimeout: 8000,
       keepalive: 45,
       clean: true
@@ -2803,9 +2811,11 @@ function connectMqttBroker(){
       hadElsePreviously = false;
       currentBrokerIdx = (currentBrokerIdx + 1) % BROKER_URLS.length;
       updatePresenceUI();
+      scheduleNextBrokerReconnect();
     });
 
     mqttClient.on('error', (err) => {
+      hadElsePreviously = false;
       console.warn('MQTT error:', err && err.message ? err.message : err);
       updatePresenceUI();
     });
@@ -2948,6 +2958,13 @@ function connectMqttBroker(){
   }catch{}
 }
 
+function scheduleNextBrokerReconnect(){
+  if (mqttReconnectTimer) return;
+  mqttReconnectTimer = setTimeout(() => {
+    mqttReconnectTimer = null;
+    connectMqttBroker();
+  }, 3000);
+}
 function appendChatLine(sender, text){
   const div = document.createElement('div');
   div.className = 'chat-line';
