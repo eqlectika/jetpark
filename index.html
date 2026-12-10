@@ -5562,12 +5562,16 @@ if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(to
 }
 
 if (landed){
-  // Выход из состояния посадки только при явной тяге
   if (Math.abs(signedThrust) > 1e-4){
     landed = false;
   } else {
-    forceStopAfterLanding();
-    checkSurfaceTouch(player.position);
+    velocity.set(0, 0, 0);
+    angularVelocityX = 0;
+    angularVelocityZ = 0;
+    currentThrottle = 0;
+    glideBlend = 0;
+    smoothCamLookWeight = 0;
+    isGlidingMode = false;
   }
 } else if (hasControlInput || Math.abs(signedThrust) > 1e-6){
   landed = false;
@@ -5598,14 +5602,17 @@ if (!landed){
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
 
-  const hitTerrain = resolveSolidTerrainCollision(player.position, velocity, 0.5);
-  const touchedSurface = hitTerrain || (
-    !hasUpwardThrust &&
-    velocity.length() < 0.045 &&
-    checkSurfaceTouch(player.position)
-  );
-  if (touchedSurface){
+const hitTerrain = resolveSolidTerrainCollision(player.position, velocity, 0.5);
+  if (hitTerrain){
     forceStopAfterLanding();
+  } else if (!hasUpwardThrust && checkSurfaceTouch(player.position)){
+    const brakeFactor = inWater ? 0.72 : 0.82;
+    velocity.multiplyScalar(brakeFactor);
+    angularVelocityX *= 0.8;
+    angularVelocityZ *= 0.8;
+    if (velocity.length() < 0.025){
+      forceStopAfterLanding();
+    }
   }
 } else {
   forceStopAfterLanding();
