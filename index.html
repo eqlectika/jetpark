@@ -5566,14 +5566,12 @@ if (landed){
     landed = false;
   } else {
     velocity.set(0, 0, 0);
-    angularVelocityX = 0;
-    angularVelocityZ = 0;
     currentThrottle = 0;
     glideBlend = 0;
     smoothCamLookWeight = 0;
     isGlidingMode = false;
   }
-} else if (hasControlInput || Math.abs(signedThrust) > 1e-6){
+} else if (Math.abs(signedThrust) > 1e-6){
   landed = false;
 }
 
@@ -5615,7 +5613,11 @@ const hitTerrain = resolveSolidTerrainCollision(player.position, velocity, 0.5);
     }
   }
 } else {
-  forceStopAfterLanding();
+  velocity.set(0, 0, 0);
+  currentThrottle = 0;
+  glideBlend = 0;
+  smoothCamLookWeight = 0;
+  isGlidingMode = false;
   checkSurfaceTouch(player.position);
 }
 if (!hasControlInput && !landed){
