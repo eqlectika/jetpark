@@ -5320,7 +5320,32 @@ function getPaperPlaneWorldQuaternion(outQuat){
   _aeroRotMat.makeBasis(_aeroRight, _aeroPlaneUp, _aeroForward.clone().negate());
   return outQuat.setFromRotationMatrix(_aeroRotMat);
 }
+const SURFACE_LAND_TOLERANCE = 6.0;
 
+function checkSurfaceTouch(pos){
+  const r = pos.length();
+  if (r < 0.001) return false;
+  _tmpVec2.copy(pos).divideScalar(r);
+  const info = sampleTerrainAtDir(_tmpVec2);
+
+  if (!info.isPassThrough){
+    if (r <= info.outerSolidR + SURFACE_LAND_TOLERANCE && r >= info.innerSolidR - SURFACE_LAND_TOLERANCE){
+      const targetR = Math.abs(r - info.outerSolidR) <= Math.abs(r - info.innerSolidR)
+        ? info.outerSolidR + 0.5
+        : Math.max(10, info.innerSolidR - 0.5);
+      pos.copy(_tmpVec2).multiplyScalar(targetR);
+      return true;
+    }
+  }
+
+  // Жёсткая посадка на базовую оболочку планеты / дно водного слоя при потере скорости
+  if (Math.abs(r - PLANET_RADIUS) <= SURFACE_LAND_TOLERANCE){
+    const targetR = r >= PLANET_RADIUS ? PLANET_RADIUS + 0.5 : PLANET_RADIUS - 0.5;
+    pos.copy(_tmpVec2).multiplyScalar(targetR);
+    return true;
+  }
+  return false;
+}
 function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec, dt){
   const gravLen = gravityVec.length();
   const speed = velocity.length();
@@ -5502,10 +5527,12 @@ if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(to
 }
 
 if (landed){
-  if (Math.abs(signedThrust) > 1e-6){
+  // Выход из состояния посадки только при явной тяге
+  if (Math.abs(signedThrust) > 1e-4){
     landed = false;
   } else {
     forceStopAfterLanding();
+    checkSurfaceTouch(player.position);
   }
 } else if (hasControlInput || Math.abs(signedThrust) > 1e-6){
   landed = false;
@@ -5535,8 +5562,19 @@ if (!landed){
   glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec, dt);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
+
+  const hitTerrain = resolveSolidTerrainCollision(player.position, velocity, 0.5);
+  const touchedSurface = hitTerrain || (
+    !hasUpwardThrust &&
+    velocity.length() < 0.045 &&
+    checkSurfaceTouch(player.position)
+  );
+  if (touchedSurface){
+    forceStopAfterLanding();
+  }
 } else {
   forceStopAfterLanding();
+  checkSurfaceTouch(player.position);
 }
 if (!hasControlInput && !landed){
 
@@ -5557,10 +5595,6 @@ if (!hasControlInput && !landed){
     }
   }
 
-if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
-  forceStopAfterLanding();
-}
-
 
   player.updateMatrixWorld();
   camera.updateMatrixWorld();
@@ -5577,31 +5611,34 @@ if (!landed && resolveSolidTerrainCollision(player.position, velocity, 0.5)){
   }
 
 const speed = velocity.length();
-  const speedThreshold = inWater ? 0.008 : 0.015;
-  const speedBlend = THREE.MathUtils.smoothstep(speed, speedThreshold, speedThreshold + 0.08);
+  const speedThreshold = inWater ? 0.01 : 0.02;
+  const speedBlend = THREE.MathUtils.smoothstep(speed, speedThreshold, speedThreshold + 0.12);
 
   if (speed > 1e-5){
     _tmpQuat2.copy(player.quaternion).invert();
     _camLookDir.copy(velocity).divideScalar(speed).applyQuaternion(_tmpQuat2).normalize();
 
     const baseWeight = isGlidingMode
-      ? Math.min(0.75, 0.22 + speed * 0.55)
-      : (inWater ? Math.min(0.70, speed * 1.0) : Math.min(0.50, speed * 0.30) * 0.65);
+      ? Math.min(0.55, 0.15 + speed * 0.40)
+      : (inWater ? Math.min(0.50, speed * 0.75) : Math.min(0.38, speed * 0.22) * 0.65);
     const targetLookWeight = baseWeight * speedBlend;
 
-    const weightRate = targetLookWeight > smoothCamLookWeight ? 1.8 : 1.3;
+    const weightRate = targetLookWeight > smoothCamLookWeight ? 0.55 : 0.40;
     smoothCamLookWeight += (targetLookWeight - smoothCamLookWeight) * (1 - Math.exp(-weightRate * dt));
 
     _camLookDir.lerp(_camForwardBase, 1 - smoothCamLookWeight).normalize();
   } else {
-    smoothCamLookWeight += (0 - smoothCamLookWeight) * (1 - Math.exp(-1.3 * dt));
+    smoothCamLookWeight += (0 - smoothCamLookWeight) * (1 - Math.exp(-0.40 * dt));
     _camLookDir.copy(_camForwardBase);
   }
 
-  const dirSmoothRate = THREE.MathUtils.lerp(1.1, 2.2, smoothCamLookWeight);
+  const dirSmoothRate = THREE.MathUtils.lerp(0.35, 0.75, smoothCamLookWeight);
   _camSmoothDir.lerp(_camLookDir, 1 - Math.exp(-dirSmoothRate * dt)).normalize();
   _camTargetQuat.setFromUnitVectors(_camForwardBase, _camSmoothDir);
-  camera.quaternion.slerp(_camTargetQuat, 1 - Math.exp(-3.5 * dt));
+  camera.quaternion.slerp(_camTargetQuat, 1 - Math.exp(-1.1 * dt));
+  
+
+
   for (const item of animatedGyroParts){
     item.obj.rotation.z += item.speed;
   }
