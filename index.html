@@ -544,6 +544,15 @@ border:1px solid rgba(56, 189, 248, 0.25);
   <div class="modal-card">
     <div class="modal-head">
       <h2>Stats</h2>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+  <strong style="font-size:13px">State Backup</strong>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <button class="act-btn" type="button" id="saveStateBtn">Save</button>
+    <button class="act-btn secondary" type="button" id="loadStateBtn">Load</button>
+    <input type="file" id="loadStateInput" accept="application/json,.json" style="display:none">
+    <span id="stateBackupStatus" style="font-size:12px;color:#94a3b8"></span>
+  </div>
+</div>
       <button class="close-modal" id="closeStatsBtn" aria-label="Close">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -602,15 +611,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
   </div>
 
   <div class="hist-list" id="banksList"></div>
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-    <strong style="font-size:13px">State Backup</strong>
-  </div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">
-    <button class="act-btn" type="button" id="saveStateBtn">Save</button>
-    <button class="act-btn secondary" type="button" id="loadStateBtn">Load</button>
-    <input type="file" id="loadStateInput" accept="application/json,.json" style="display:none">
-    <span id="stateBackupStatus" style="font-size:12px;color:#94a3b8"></span>
-  </div>
+
 
   </div>
 </div>
