@@ -602,11 +602,13 @@ border:1px solid rgba(56, 189, 248, 0.25);
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
     <strong style="font-size:13px">Banks</strong>
   </div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
     <button class="act-btn secondary" type="button" id="selectAllBanksBtn">Select All</button>
     <button class="act-btn danger" type="button" id="withdrawSelectedBanksBtn" disabled>Withdrawal</button>
     <button class="act-btn secondary" type="button" id="relocateBankBtn" disabled>Relocate (1 JP)</button>
     <button class="act-btn secondary" type="button" id="smeltBanksBtn" disabled>Smelt (2)</button>
+    <button class="act-btn secondary" type="button" id="alarmBankBtn" disabled>Alarm (2 JP)</button>
+    <button class="act-btn secondary" type="button" id="shieldBankBtn" disabled>Shield (5 JP)</button>
     <button class="act-btn secondary" type="button" id="sortBanksBtn">Sort</button>
   </div>
 
@@ -2548,6 +2550,8 @@ function getPublicBanksSnapshot(){
       side: b.side === -1 ? -1 : 1,
       surfaceR: Number(b.surfaceR || PLANET_RADIUS),
       color: Number(b.color || linePalette[0]),
+      alarmUntil: Number(b.alarmUntil || 0),
+      shieldUntil: Number(b.shieldUntil || 0),
       ts: Number(b.ts || Date.now())
     }));
 }
@@ -2618,6 +2622,8 @@ function mergeRemoteBanks(remoteList, senderName = null){
       side: rb.side === -1 ? -1 : 1,
       surfaceR: Number(rb.surfaceR || PLANET_RADIUS),
       color: Number(rb.color || linePalette[0]),
+      alarmUntil: Number(rb.alarmUntil || 0),
+      shieldUntil: Number(rb.shieldUntil || 0),
       ts: Number(rb.ts || Date.now())
     };
 
@@ -2872,10 +2878,28 @@ function connectMqttBroker(){
         publishCurrentState(true);
         publishBanksSync(true);
         flushMqttOutbox();
-    } else if (data.type === 'BANK_HACK_DRAIN' && typeof data.bankId === 'string'){
+} else if (data.type === 'BANK_HACK_DRAIN' && typeof data.bankId === 'string'){
         const targetBank = banks.find(b => b.id === data.bankId);
         const drainAmt = Math.max(0, Number(data.amount || 0));
         if (targetBank && drainAmt > 0){
+          if (Number(targetBank.shieldUntil || 0) > now){
+            if (data.sid){
+              publishMqtt({
+                type: 'BANK_SHIELD_BLOCK',
+                bankId: targetBank.id,
+                attackerSid: data.sid
+              });
+            }
+            return;
+          }
+
+          if (targetBank.owner === myPeerId && Number(targetBank.alarmUntil || 0) > now){
+            if (!targetBank._lastAlarmAlertMs || now - targetBank._lastAlarmAlertMs > 4000){
+              targetBank._lastAlarmAlertMs = now;
+              appendChatLine('System', `ALARM: ${targetBank.name} is being hacked by ${data.sender || 'Peer'}!`);
+            }
+          }
+
           const nextTok = Number.isFinite(Number(data.nextTokens))
             ? Math.max(0, Math.min(Number(targetBank.tokens || 0), Number(data.nextTokens)))
             : Math.max(0, Number((Number(targetBank.tokens || 0) - drainAmt).toFixed(2)));
@@ -2894,6 +2918,11 @@ function connectMqttBroker(){
             renderBanksTable();
           }
         }
+      } else if (data.type === 'BANK_SHIELD_BLOCK' && data.attackerSid === clientId){
+        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
+        const blockedBank = banks.find(b => b.id === data.bankId);
+        appendChatLine('System', `Hack blocked: ${blockedBank ? blockedBank.name : 'Bank'} is protected by a shield.`);
+        flushHackSession();
       } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
         if (removeBankById(data.bankId, false)){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
@@ -4136,7 +4165,13 @@ function startBankHack(bank){
     const currentBank = banks.find(b => b.id === s.bank.id) || s.bank;
     s.bank = currentBank;
 
-    if (!isPlayerOutsideBoundary(player.position) || isBankInsidePlanet(currentBank)){
+if (!isPlayerOutsideBoundary(player.position) || isBankInsidePlanet(currentBank)){
+      flushHackSession();
+      return;
+    }
+
+    if (Number(currentBank.shieldUntil || 0) > Date.now()){
+      appendChatLine('System', `Hack blocked: ${currentBank.name} is protected by a shield.`);
       flushHackSession();
       return;
     }
@@ -5187,7 +5222,13 @@ let selectedBankIds = new Set();
 
 const relocateBankBtn = document.getElementById('relocateBankBtn');
 const smeltBanksBtn = document.getElementById('smeltBanksBtn');
+const alarmBankBtn = document.getElementById('alarmBankBtn');
+const shieldBankBtn = document.getElementById('shieldBankBtn');
 const BANK_RELOCATE_FEE = 1;
+const BANK_ALARM_FEE = 2;
+const BANK_SHIELD_FEE = 5;
+const BANK_ALARM_DURATION_MS = 60000;
+const BANK_SHIELD_DURATION_MS = 30000;
 
 function syncBanksButtonsState(){
   const ownBanks = banks.filter(b => b.owner === myPeerId);
@@ -5198,6 +5239,12 @@ function syncBanksButtonsState(){
   }
   if (smeltBanksBtn){
     smeltBanksBtn.disabled = selectedOwnCount !== 2;
+  }
+  if (alarmBankBtn){
+    alarmBankBtn.disabled = selectedOwnCount !== 1 || tokens < BANK_ALARM_FEE;
+  }
+  if (shieldBankBtn){
+    shieldBankBtn.disabled = selectedOwnCount !== 1 || tokens < BANK_SHIELD_FEE;
   }
   selectAllBanksBtn.textContent =
     (ownBanks.length > 0 && selectedOwnCount === ownBanks.length)
@@ -5302,6 +5349,42 @@ if (smeltBanksBtn){
   });
 }
 
+if (alarmBankBtn){
+  alarmBankBtn.addEventListener('click', () => {
+    const chosen = banks.filter(b => b.owner === myPeerId && selectedBankIds.has(b.id));
+    if (chosen.length !== 1 || tokens < BANK_ALARM_FEE) return;
+    const bank = chosen[0];
+    const spent = Math.abs(recordTokenDelta(-BANK_ALARM_FEE, `Alarm ${bank.name}`, true));
+    if (spent <= 0) return;
+
+    bank.alarmUntil = Date.now() + BANK_ALARM_DURATION_MS;
+    bank.ts = Date.now();
+    saveBanks();
+    publishBanksSync(true);
+    drawChart();
+    renderExpenseHistory();
+    renderBanksTable();
+  });
+}
+
+if (shieldBankBtn){
+  shieldBankBtn.addEventListener('click', () => {
+    const chosen = banks.filter(b => b.owner === myPeerId && selectedBankIds.has(b.id));
+    if (chosen.length !== 1 || tokens < BANK_SHIELD_FEE) return;
+    const bank = chosen[0];
+    const spent = Math.abs(recordTokenDelta(-BANK_SHIELD_FEE, `Shield ${bank.name}`, true));
+    if (spent <= 0) return;
+
+    bank.shieldUntil = Date.now() + BANK_SHIELD_DURATION_MS;
+    bank.ts = Date.now();
+    saveBanks();
+    publishBanksSync(true);
+    drawChart();
+    renderExpenseHistory();
+    renderBanksTable();
+  });
+}
+
 
 let bankSortMode = 'order'; // 'order' | 'tokens_desc' | 'tokens_asc'
 const sortBanksBtn = document.getElementById('sortBanksBtn');
@@ -5387,9 +5470,13 @@ function renderBanksTable(){
     ownerSpan.style.color = isMine ? '#4ade80' : '#94a3b8';
     ownerSpan.textContent = bank.owner;
 
-    const modeSpan = document.createElement('span');
+const modeSpan = document.createElement('span');
     modeSpan.style.color = '#94a3b8';
     modeSpan.textContent = bank.mode;
+
+    const nowTs = Date.now();
+    const hasAlarm = Number(bank.alarmUntil || 0) > nowTs;
+    const hasShield = Number(bank.shieldUntil || 0) > nowTs;
 
     const tokensSpan = document.createElement('span');
     tokensSpan.className = 'hist-amount in';
@@ -5399,6 +5486,13 @@ function renderBanksTable(){
     row.appendChild(nameSpan);
     row.appendChild(ownerSpan);
     row.appendChild(modeSpan);
+    if (hasAlarm || hasShield){
+      const statusSpan = document.createElement('span');
+      statusSpan.style.fontSize = '11px';
+      statusSpan.style.color = hasShield ? '#38bdf8' : '#fbbf24';
+      statusSpan.textContent = [hasShield ? 'SHIELD' : '', hasAlarm ? 'ALARM' : ''].filter(Boolean).join('+');
+      row.appendChild(statusSpan);
+    }
     row.appendChild(tokensSpan);
 
     banksListEl.appendChild(row);
