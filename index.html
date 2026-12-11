@@ -2985,8 +2985,11 @@ function connectMqttBroker(){
           const targetTokens = Math.max(0, Number(Number(myEntry.equalTokens).toFixed(2)));
           const diff = Number((targetTokens - tokens).toFixed(2));
           if (Math.abs(diff) >= 0.005){
-            recordTokenDelta(diff, 'Central crystal share', diff < 0, true);
+            recordTokenDelta(diff, 'Central crystal share', diff < 0, false);
+            appendChatLine('System', `Crystal sync complete: ${targetTokens} JP each.`);
           }
+          coreSyncStartMs = 0;
+          coreSyncLastAnnouncedSec = 0;
         }
       }
 
@@ -4284,7 +4287,8 @@ rebuildAllBanks();
    ========================================================= */
 const CORE_CRYSTAL_BASE_RADIUS = 55; 
 const CORE_CRYSTAL_MAX_SCALE = 1.44;
-const CORE_POOL_SYNC_MS = 600;
+const CORE_POOL_SYNC_MS = 350;
+const CORE_POOL_SYNC_DELAY_MS = 3000;
 
 const coreCrystalGroup = new THREE.Group();
 coreCrystalGroup.position.set(0, 0, 0);
@@ -4425,6 +4429,8 @@ for (let i = 0; i < MAX_AURORA_BEAMS; i++){
 
 let lastCorePoolSyncMs = 0;
 let wasInsideCoreCrystal = false;
+let coreSyncStartMs = 0;
+let coreSyncLastAnnouncedSec = 0;
 const activeCorePools = new Map();
 const _coreTargetDir = new THREE.Vector3(0, 1, 0);
 const _coreQuatTarget = new THREE.Quaternion();
@@ -4725,20 +4731,24 @@ if (typeof innerStratosphereMesh !== 'undefined'){
   updatePlayerBeamMint(nowMs);
 
 
-  // 2. Проверка попадания игрока в центральный кристалл
+// 2. Проверка попадания игрока в центральный кристалл
   const insideNow = isPositionInsideCoreCrystal(player.position);
 
   if (insideNow && !wasInsideCoreCrystal){
-    appendChatLine('System', 'Entered Central Crystal: tokens shared equally inside.');
+    appendChatLine('System', 'Entered Central Crystal: hold 3s with others to split JP equally.');
+  }
+  if (!insideNow && wasInsideCoreCrystal && coreSyncStartMs > 0){
+    appendChatLine('System', 'Left Central Crystal: sync aborted.');
   }
   wasInsideCoreCrystal = insideNow;
 
-  if (!insideNow) return;
+  if (!insideNow){
+    coreSyncStartMs = 0;
+    coreSyncLastAnnouncedSec = 0;
+    return;
+  }
 
-  // 3. Делёж токенов поровну между всеми пирами, кто сейчас внутри кристалла
-  if (nowMs - lastCorePoolSyncMs < CORE_POOL_SYNC_MS) return;
-  lastCorePoolSyncMs = nowMs;
-
+  // 3. Собираем список всех игроков внутри сферы кристалла
   const insideSids = [clientId];
   for (const [sid, entry] of remotePeers.entries()){
     if (entry && entry.mesh && isPositionInsideCoreCrystal(entry.mesh.position)){
@@ -4746,60 +4756,93 @@ if (typeof innerStratosphereMesh !== 'undefined'){
     }
   }
 
-// Если в кристалле больше одного игрока, ведущий (с лексикографически минимальным clientId)
-  // собирает балансы участников внутри сферы и рассылает равную долю
-  if (insideSids.length > 1){
-    insideSids.sort();
-    if (insideSids[0] === clientId){
-      const poolId = 'pool_' + nowMs + '_' + Math.random().toString(16).slice(2, 6);
-      const balances = new Map();
-      balances.set(clientId, Math.max(0, Number(tokens.toFixed(2))));
+  // Если внутри меньше 2 игроков — сбрасываем таймер синхронизации
+  if (insideSids.length < 2){
+    if (coreSyncStartMs > 0){
+      appendChatLine('System', 'Crystal sync cancelled: partner left.');
+    }
+    coreSyncStartMs = 0;
+    coreSyncLastAnnouncedSec = 0;
+    return;
+  }
 
-      activeCorePools.set(poolId, {
-        members: new Set(insideSids),
-        balances
-      });
+  // Запускаем или продолжаем 3-секундный отсчёт синхронизации
+  if (coreSyncStartMs === 0){
+    coreSyncStartMs = nowMs;
+    coreSyncLastAnnouncedSec = 0;
+  }
+
+  const elapsedSyncMs = nowMs - coreSyncStartMs;
+  const remainingSec = Math.max(0, Math.ceil((CORE_POOL_SYNC_DELAY_MS - elapsedSyncMs) / 1000));
+
+  // Ускоряем пульсацию шейдера кристалла во время синхронизации
+  coreCrystalUniforms.uTime.value += dt * 2.5;
+
+  if (remainingSec > 0 && remainingSec !== coreSyncLastAnnouncedSec){
+    coreSyncLastAnnouncedSec = remainingSec;
+    appendChatLine('System', `Central crystal sync: ${remainingSec}s...`);
+  }
+
+  // Ждём полные 3 секунды перед дележом
+  if (elapsedSyncMs < CORE_POOL_SYNC_DELAY_MS) return;
+
+  if (nowMs - lastCorePoolSyncMs < CORE_POOL_SYNC_MS) return;
+  lastCorePoolSyncMs = nowMs;
+
+  // Ведущий (минимальный clientId) собирает балансы и рассылает равную долю
+  insideSids.sort();
+  if (insideSids[0] === clientId){
+    const poolId = 'pool_' + nowMs + '_' + Math.random().toString(16).slice(2, 6);
+    const balances = new Map();
+    balances.set(clientId, Math.max(0, Number(tokens.toFixed(2))));
+
+    activeCorePools.set(poolId, {
+      members: new Set(insideSids),
+      balances
+    });
+
+    publishMqtt({
+      type: 'CORE_POOL_PING',
+      poolId,
+      insideSids
+    });
+
+    setTimeout(() => {
+      const pool = activeCorePools.get(poolId);
+      activeCorePools.delete(poolId);
+      if (!pool) return;
+
+      const currentInside = [clientId];
+      for (const [sid, entry] of remotePeers.entries()){
+        if (entry && entry.mesh && isPositionInsideCoreCrystal(entry.mesh.position)){
+          currentInside.push(sid);
+        }
+      }
+
+      const settledSids = Array.from(pool.members).filter(
+        sid => currentInside.includes(sid) && pool.balances.has(sid)
+      );
+      if (settledSids.length < 2) return;
+
+      let sum = 0;
+      for (const sid of settledSids){
+        sum += Math.max(0, Number(pool.balances.get(sid) || 0));
+      }
+      const equalTokens = Number((sum / settledSids.length).toFixed(2));
 
       publishMqtt({
-        type: 'CORE_POOL_PING',
-        poolId,
-        insideSids
+        type: 'CORE_POOL_SHARE',
+        members: settledSids.map(sid => ({ sid, equalTokens }))
       });
 
-      setTimeout(() => {
-        const pool = activeCorePools.get(poolId);
-        activeCorePools.delete(poolId);
-        if (!pool) return;
-
-        const currentInside = [clientId];
-        for (const [sid, entry] of remotePeers.entries()){
-          if (entry && entry.mesh && isPositionInsideCoreCrystal(entry.mesh.position)){
-            currentInside.push(sid);
-          }
-        }
-
-        const settledSids = Array.from(pool.members).filter(
-          sid => currentInside.includes(sid) && pool.balances.has(sid)
-        );
-        if (settledSids.length < 2) return;
-
-        let sum = 0;
-        for (const sid of settledSids){
-          sum += Math.max(0, Number(pool.balances.get(sid) || 0));
-        }
-        const equalTokens = Number((sum / settledSids.length).toFixed(2));
-
-        publishMqtt({
-          type: 'CORE_POOL_SHARE',
-          members: settledSids.map(sid => ({ sid, equalTokens }))
-        });
-
-        const diff = Number((equalTokens - tokens).toFixed(2));
-        if (Math.abs(diff) >= 0.005){
-          recordTokenDelta(diff, 'Central crystal share', diff < 0, true);
-        }
-      }, 450);
-    }
+      const diff = Number((equalTokens - tokens).toFixed(2));
+      if (Math.abs(diff) >= 0.005){
+        recordTokenDelta(diff, 'Central crystal share', diff < 0, false);
+        appendChatLine('System', `Crystal sync complete: ${equalTokens} JP each.`);
+      }
+      coreSyncStartMs = 0;
+      coreSyncLastAnnouncedSec = 0;
+    }, 450);
   }
 }
 
