@@ -590,6 +590,15 @@ border:1px solid rgba(56, 189, 248, 0.25);
     <button class="act-btn secondary" type="button" id="sortBanksBtn">Sort</button>
   </div>
   <div class="hist-list" id="banksList"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <strong style="font-size:13px">State Backup</strong>
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">
+    <button class="act-btn" type="button" id="saveStateBtn">Save</button>
+    <button class="act-btn secondary" type="button" id="loadStateBtn">Load</button>
+    <input type="file" id="loadStateInput" accept="application/json,.json" style="display:none">
+    <span id="stateBackupStatus" style="font-size:12px;color:#94a3b8"></span>
+  </div>
 
   </div>
 </div>
@@ -5762,6 +5771,197 @@ function removeAllBankMeshes(){
     el.remove();
   }
   bankLabelElements.clear();
+}
+
+const saveStateBtn = document.getElementById('saveStateBtn');
+const loadStateBtn = document.getElementById('loadStateBtn');
+const loadStateInput = document.getElementById('loadStateInput');
+const stateBackupStatus = document.getElementById('stateBackupStatus');
+
+function setBackupStatus(msg, isError = false){
+  if (!stateBackupStatus) return;
+  stateBackupStatus.textContent = msg;
+  stateBackupStatus.style.color = isError ? '#f87171' : '#4ade80';
+}
+
+function buildStateSnapshot(){
+  return {
+    app: 'outside-in',
+    version: 1,
+    exportedAt: Date.now(),
+    peerId: myPeerId,
+    tokens: Number(tokens.toFixed(2)),
+    buildMode,
+    reticlePos: store.get('reticle_pos', null),
+    tokenSeries,
+    expenseHistory,
+    banks,
+    bankArchCounters,
+    burnedLeaderboard,
+    mintedRings: Array.from(mintedRingIds.entries())
+  };
+}
+
+function saveStateToFile(){
+  flushHackSession();
+  flushBeamMintSession();
+  flushXmasDropSession();
+
+  const jsonStr = JSON.stringify(buildStateSnapshot(), null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const datePart = new Date().toISOString().slice(0, 10);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `outside-in-${myPeerId}-${datePart}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setBackupStatus('Сохранено');
+}
+
+function loadStateFromJsonText(rawText){
+  if (!rawText || !rawText.trim()){
+    setBackupStatus('Файл пуст', true);
+    return;
+  }
+
+  let parsed;
+  try{
+    parsed = JSON.parse(rawText);
+  }catch{
+    setBackupStatus('Ошибка чтения JSON', true);
+    return;
+  }
+
+  if (!parsed || typeof parsed !== 'object'){
+    setBackupStatus('Некорректный файл', true);
+    return;
+  }
+
+  stopBankBuilding();
+  flushHackSession();
+  flushBeamMintSession();
+  flushXmasDropSession();
+
+  if (typeof parsed.peerId === 'string' && /^[A-Za-z0-9_\-]{3,12}$/.test(parsed.peerId.trim())){
+    myPeerId = parsed.peerId.trim();
+    peerIdInput.value = myPeerId;
+    store.set('peer_id', myPeerId);
+  }
+
+  const nextTokens = Number(parsed.tokens);
+  if (Number.isFinite(nextTokens) && nextTokens >= 0){
+    tokens = Number(nextTokens.toFixed(2));
+  }
+
+  if (typeof parsed.buildMode === 'string' && ['sky', 'flat', 'cube'].includes(parsed.buildMode)){
+    buildMode = parsed.buildMode;
+    store.set('build_mode', buildMode);
+    updateReticleModeTag();
+  }
+
+  if (parsed.reticlePos && typeof parsed.reticlePos.left === 'number' && typeof parsed.reticlePos.top === 'number'){
+    const nx = Math.max(0, Math.min(window.innerWidth - 56, parsed.reticlePos.left));
+    const ny = Math.max(0, Math.min(window.innerHeight - 56, parsed.reticlePos.top));
+    reticleWrapEl.style.left = nx + 'px';
+    reticleWrapEl.style.top = ny + 'px';
+    reticleWrapEl.style.right = 'auto';
+    reticleWrapEl.style.bottom = 'auto';
+    store.set('reticle_pos', { left: nx, top: ny });
+  }
+
+  if (Array.isArray(parsed.tokenSeries)){
+    tokenSeries = normalizeCandleSeries(parsed.tokenSeries);
+  } else {
+    updateCandleBucket(tokens, Date.now());
+  }
+
+  if (Array.isArray(parsed.expenseHistory)){
+    expenseHistory = normalizeExpenseHistory(parsed.expenseHistory);
+  }
+
+  if (parsed.burnedLeaderboard && typeof parsed.burnedLeaderboard === 'object'){
+    burnedLeaderboard = normalizeBurnedLeaderboard(parsed.burnedLeaderboard);
+  }
+
+  if (Array.isArray(parsed.mintedRings)){
+    mintedRingIds = new Map(
+      parsed.mintedRings
+        .map((entry) => {
+          if (Array.isArray(entry) && entry.length === 2){
+            return [Number(entry[0]), Number(entry[1])];
+          }
+          return null;
+        })
+        .filter(Boolean)
+        .filter(([idx, ts]) => Number.isInteger(idx) && idx >= 0 && Number.isFinite(ts))
+    );
+    saveMintedRings();
+  }
+
+  removeAllBankMeshes();
+  selectedBankIds.clear();
+  selectedExpenseIds.clear();
+
+  if (Array.isArray(parsed.banks)){
+    banks = parsed.banks
+      .filter((b) => b && typeof b.id === 'string' && Array.isArray(b.dir) && b.dir.length === 3)
+      .slice(0, 160)
+      .map((b) => ({
+        id: b.id,
+        name: String(b.name || 'Bank'),
+        arch: String(b.arch || 'ziggurat'),
+        owner: String(b.owner || myPeerId),
+        mode: ['sky', 'flat', 'cube'].includes(b.mode) ? b.mode : 'sky',
+        tokens: Math.max(0, Number(b.tokens || 0)),
+        dir: [Number(b.dir[0]) || 0, Number(b.dir[1]) || 1, Number(b.dir[2]) || 0],
+        side: b.side === -1 ? -1 : 1,
+        surfaceR: Number(b.surfaceR || PLANET_RADIUS),
+        color: Number(b.color || linePalette[0]),
+        ts: Number(b.ts || Date.now())
+      }));
+  } else {
+    banks = [];
+  }
+
+  if (parsed.bankArchCounters && typeof parsed.bankArchCounters === 'object'){
+    bankArchCounters = Object.assign({}, parsed.bankArchCounters);
+  } else {
+    bankArchCounters = {};
+  }
+
+  saveEconomy();
+  rebuildAllBanks();
+  publishCurrentState(true);
+  publishBanksSync(true);
+
+  tokenBalanceEl.textContent = Number.isInteger(tokens) ? tokens : tokens.toFixed(1);
+  drawChart();
+  renderExpenseHistory();
+  renderBanksTable();
+  renderTopMvpList();
+  setBackupStatus('Загружено');
+}
+
+if (saveStateBtn){
+  saveStateBtn.addEventListener('click', saveStateToFile);
+}
+
+if (loadStateBtn && loadStateInput){
+  loadStateBtn.addEventListener('click', () => loadStateInput.click());
+  loadStateInput.addEventListener('change', () => {
+    const file = loadStateInput.files && loadStateInput.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      loadStateFromJsonText(String(reader.result || ''));
+      loadStateInput.value = '';
+    };
+    reader.onerror = () => setBackupStatus('Ошибка чтения файла', true);
+    reader.readAsText(file);
+  });
 }
 
 const resetToDefaultBtn = document.getElementById('resetToDefaultBtn');
