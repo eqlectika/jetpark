@@ -526,6 +526,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
   <button class="build-menu-item current" data-mode="sky">Sky</button>
   <button class="build-menu-item" data-mode="flat">Flat</button>
   <button class="build-menu-item" data-mode="cube">Cube</button>
+  <button class="build-menu-item" data-mode="random">Random</button>
 </div>
 
 <div id="peerLabelsLayer"></div>
@@ -2181,7 +2182,7 @@ setChristmasTreeEnabled(ENABLE_XMAS_TREE);
    ========================================================= */
 const XMAS_DROP_RADIUS = 160;
 const XMAS_DROP_INTERVAL_MS = 1500;
-const XMAS_DROP_AMOUNT = 0.05;
+const XMAS_DROP_AMOUNT = 0.5;
 const XMAS_DROP_IDLE_MS = 1800;
 
 let lastXmasDropMs = 0;
@@ -2545,6 +2546,7 @@ function getPublicBanksSnapshot(){
       arch: b.arch,
       owner: b.owner,
       mode: b.mode,
+      shapeSeed: Number(b.shapeSeed || 0),
       tokens: Number(b.tokens || 0),
       dir: Array.isArray(b.dir) ? b.dir : [1, 0, 0],
       side: b.side === -1 ? -1 : 1,
@@ -2616,7 +2618,8 @@ function mergeRemoteBanks(remoteList, senderName = null){
       name: String(rb.name || 'Bank'),
       arch: String(rb.arch || 'ziggurat'),
       owner: String(rb.owner || 'Peer'),
-      mode: ['sky', 'flat', 'cube'].includes(rb.mode) ? rb.mode : 'sky',
+      mode: ['sky', 'flat', 'cube', 'random'].includes(rb.mode) ? rb.mode : 'sky',
+      shapeSeed: Number(b.shapeSeed || 0),
       tokens: Math.max(0, Number(rb.tokens || 0)),
       dir: [Number(rb.dir[0]) || 0, Number(rb.dir[1]) || 1, Number(rb.dir[2]) || 0],
       side: rb.side === -1 ? -1 : 1,
@@ -3510,7 +3513,7 @@ const banksGroup = new THREE.Group();
 scene.add(banksGroup);
 
 let buildMode = store.get('build_mode', 'sky');
-if (!['sky', 'flat', 'cube'].includes(buildMode)) buildMode = 'sky';
+if (!['sky', 'flat', 'cube', 'random'].includes(buildMode)) buildMode = 'sky';
 
 function updateReticleModeTag(){
   // reticleModeTag теперь <text> внутри SVG
@@ -3595,8 +3598,9 @@ function buildBankMesh(bank){
   // Ornament (miniature architecture)
   const orn = new THREE.Group();
   addArchAccentToParent(orn, bank.arch, 0, 0.12, bank.color, false);
-  const topLocalY = body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5));
-  orn.position.set(0, topLocalY, 0);
+const topLocalY = (typeof body.userData.customTopY === 'number')
+    ? body.userData.customTopY
+    : (body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5)));  orn.position.set(0, topLocalY, 0);
   group.add(orn);
   group.userData.ornament = orn;
 
@@ -3648,14 +3652,82 @@ function applyBankShape(group, bank){
     edges.geometry = new THREE.EdgesGeometry(body.geometry);
     body.position.set(0, h * 0.5, 0);
     edges.position.copy(body.position);
+  } else if (bank.mode === 'random'){
+    if (!bank.shapeSeed){
+      bank.shapeSeed = Math.floor(100000 + Math.random() * 900000);
+    }
+    let seed = Number(bank.shapeSeed) || 123456;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const shapeKind = Math.floor(rand() * 5);
+    const scaleBase = Math.cbrt(t);
+    const radialSegs = 3 + Math.floor(rand() * 10);
+    const heightSegs = 1 + Math.floor(rand() * 4);
+    const topRatio = 0.1 + rand() * 1.4;
+    const bottomRatio = 0.4 + rand() * 1.1;
+    const h = scaleBase * (0.7 + rand() * 1.4);
+    const r = scaleBase * (0.45 + rand() * 0.75);
+
+    body.geometry.dispose();
+    if (shapeKind === 0){
+      body.geometry = new THREE.CylinderGeometry(r * topRatio, r * bottomRatio, h, radialSegs, heightSegs, false);
+    } else if (shapeKind === 1){
+      body.geometry = new THREE.ConeGeometry(r * 1.2, h * 1.35, radialSegs, heightSegs, false);
+    } else if (shapeKind === 2){
+      const detail = Math.floor(rand() * 2);
+      const polyType = Math.floor(rand() * 3);
+      body.geometry = polyType === 0
+        ? new THREE.OctahedronGeometry(r * 1.1, detail)
+        : (polyType === 1 ? new THREE.DodecahedronGeometry(r * 1.05, detail) : new THREE.IcosahedronGeometry(r * 1.05, detail));
+    } else if (shapeKind === 3){
+      body.geometry = new THREE.TorusKnotGeometry(r * 0.65, r * 0.22, 36, 8, 2 + Math.floor(rand() * 3), 3 + Math.floor(rand() * 4));
+    } else {
+      body.geometry = new THREE.BoxGeometry(r * (0.6 + rand()), h, r * (0.6 + rand()));
+    }
+
+    // Деформация вершин для неповторимого силуэта
+    const posAttr = body.geometry.attributes.position;
+    const twistAngle = (rand() - 0.5) * Math.PI * 1.5;
+    const skewX = (rand() - 0.5) * 0.45;
+    const skewZ = (rand() - 0.5) * 0.45;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (let i = 0; i < posAttr.count; i++){
+      let vx = posAttr.getX(i);
+      let vy = posAttr.getY(i);
+      let vz = posAttr.getZ(i);
+      const angle = vy * twistAngle * 0.4;
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      const rx = vx * cosA - vz * sinA + vy * skewX;
+      const rz = vx * sinA + vz * cosA + vy * skewZ;
+      posAttr.setXYZ(i, rx, vy, rz);
+      if (vy < minY) minY = vy;
+      if (vy > maxY) maxY = vy;
+    }
+    posAttr.needsUpdate = true;
+    body.geometry.computeVertexNormals();
+
+    edges.geometry.dispose();
+    edges.geometry = new THREE.EdgesGeometry(body.geometry, 12);
+
+    const liftY = Number.isFinite(minY) ? -minY : h * 0.5;
+    body.userData.customTopY = Number.isFinite(maxY) ? (maxY + liftY) : h;
+    body.position.set(0, liftY, 0);
+    edges.position.copy(body.position);
   } else {
-    // Восстановить бокс, если был цилиндр
+    // Восстановить бокс, если был цилиндр или random
     if (!body.geometry.parameters || body.geometry.type !== 'BoxGeometry'){
       body.geometry.dispose();
       body.geometry = new THREE.BoxGeometry(1, 1, 1);
       edges.geometry.dispose();
       edges.geometry = new THREE.EdgesGeometry(body.geometry);
     }
+    body.userData.customTopY = null;
     const s = Math.cbrt(t);
     body.scale.set(s, s, s);
     body.position.set(0, s * 0.5, 0);
@@ -4317,7 +4389,99 @@ function rebuildAllBanks(){
   }
 }
 rebuildAllBanks();
+/* =========================================================
+   AUTHOR PLANETARY LINKS (GEODESIC ARCS)
+   ========================================================= */
+const authorLinksGroup = new THREE.Group();
+scene.add(authorLinksGroup);
+let lastAuthorLinksHash = '';
 
+function rebuildAuthorLinksIfNeeded(){
+  const hash = banks
+    .map(b => `${b.id}:${b.owner}:${b.side}:${b.dir[0].toFixed(3)},${b.dir[1].toFixed(3)},${b.dir[2].toFixed(3)}`)
+    .join('|');
+  if (hash === lastAuthorLinksHash) return;
+  lastAuthorLinksHash = hash;
+
+  while (authorLinksGroup.children.length > 0){
+    const child = authorLinksGroup.children[0];
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+    authorLinksGroup.remove(child);
+  }
+
+  const byAuthor = new Map();
+  for (const bank of banks){
+    if (!bank || !bank.owner || !Array.isArray(bank.dir) || bank.dir.length !== 3) continue;
+    if (!byAuthor.has(bank.owner)) byAuthor.set(bank.owner, []);
+    byAuthor.get(bank.owner).push(bank);
+  }
+
+  for (const [, authorBanks] of byAuthor.entries()){
+    if (authorBanks.length < 2) continue;
+
+    const visited = new Set([0]);
+    while (visited.size < authorBanks.length){
+      let bestFrom = -1;
+      let bestTo = -1;
+      let bestDot = -Infinity;
+
+      for (const i of visited){
+        const bi = authorBanks[i];
+        const vi = new THREE.Vector3(bi.dir[0], bi.dir[1], bi.dir[2]).normalize();
+        for (let j = 0; j < authorBanks.length; j++){
+          if (visited.has(j)) continue;
+          const bj = authorBanks[j];
+          const vj = new THREE.Vector3(bj.dir[0], bj.dir[1], bj.dir[2]).normalize();
+          const dot = vi.dot(vj);
+          if (dot > bestDot){
+            bestDot = dot;
+            bestFrom = i;
+            bestTo = j;
+          }
+        }
+      }
+
+      if (bestFrom === -1 || bestTo === -1) break;
+      visited.add(bestTo);
+
+      const bA = authorBanks[bestFrom];
+      const bB = authorBanks[bestTo];
+      const dirA = new THREE.Vector3(bA.dir[0], bA.dir[1], bA.dir[2]).normalize();
+      const dirB = new THREE.Vector3(bB.dir[0], bB.dir[1], bB.dir[2]).normalize();
+
+      const angle = dirA.angleTo(dirB);
+      const segments = Math.max(16, Math.min(96, Math.ceil(angle * 36)));
+      const points = [];
+      const qStart = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirA);
+      const qEnd = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirB);
+      const qInterp = new THREE.Quaternion();
+
+      const rA = Number(bA.surfaceR || PLANET_RADIUS);
+      const rB = Number(bB.surfaceR || PLANET_RADIUS);
+      const arcLift = (bA.side === -1 && bB.side === -1) ? -28 : 28;
+      const maxElevation = Math.sin(Math.min(Math.PI, angle) * 0.5) * 420;
+
+      for (let s = 0; s <= segments; s++){
+        const t = s / segments;
+        qInterp.slerpQuaternions(qStart, qEnd, t);
+        const pDir = new THREE.Vector3(0, 1, 0).applyQuaternion(qInterp).normalize();
+        const baseR = THREE.MathUtils.lerp(rA, rB, t);
+        const archOffset = Math.sin(t * Math.PI) * maxElevation + arcLift;
+        points.push(pDir.multiplyScalar(baseR + archOffset));
+      }
+
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: bA.color || 0x38bdf8,
+        transparent: true,
+        opacity: 0.55
+      });
+      authorLinksGroup.add(new THREE.Line(lineGeo, lineMat));
+    }
+  }
+}
+rebuildAuthorLinksIfNeeded();
 /* =========================================================
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
@@ -5726,8 +5890,6 @@ let landed = false;
 
 function forceStopAfterLanding(){
   velocity.set(0, 0, 0);
-  angularVelocityX = 0;
-  angularVelocityZ = 0;
   currentThrottle = 0;
   glideBlend = 0;
   smoothCamLookWeight = 0;
@@ -5774,23 +5936,31 @@ function checkSurfaceTouch(pos){
   if (r < 0.001) return false;
   _tmpVec2.copy(pos).divideScalar(r);
   const info = sampleTerrainAtDir(_tmpVec2);
+  const speed = velocity.length();
 
   if (!info.isPassThrough){
-    if (r <= info.outerSolidR + SURFACE_LAND_TOLERANCE && r >= info.innerSolidR - SURFACE_LAND_TOLERANCE){
-      const targetR = Math.abs(r - info.outerSolidR) <= Math.abs(r - info.innerSolidR)
-        ? info.outerSolidR + 0.5
-        : Math.max(10, info.innerSolidR - 0.5);
-      pos.copy(_tmpVec2).multiplyScalar(targetR);
+    const outerSurfaceR = info.outerSolidR + 0.5;
+    const innerSurfaceR = Math.max(10, info.innerSolidR - 0.5);
+
+    if (r <= outerSurfaceR + SURFACE_LAND_TOLERANCE && r >= info.innerSolidR - SURFACE_LAND_TOLERANCE){
+      if (speed < 0.08){
+        const targetR = Math.abs(r - outerSurfaceR) <= Math.abs(r - innerSurfaceR)
+          ? outerSurfaceR
+          : innerSurfaceR;
+        pos.copy(_tmpVec2).multiplyScalar(targetR);
+      }
       return true;
     }
   }
 
-  // Жёсткая посадка на базовую оболочку планеты / дно водного слоя при потере скорости
   if (Math.abs(r - PLANET_RADIUS) <= SURFACE_LAND_TOLERANCE){
-    const targetR = r >= PLANET_RADIUS ? PLANET_RADIUS + 0.5 : PLANET_RADIUS - 0.5;
-    pos.copy(_tmpVec2).multiplyScalar(targetR);
+    if (speed < 0.08){
+      const targetR = r >= PLANET_RADIUS ? PLANET_RADIUS + 0.5 : Math.max(10, PLANET_RADIUS - 0.5);
+      pos.copy(_tmpVec2).multiplyScalar(targetR);
+    }
     return true;
   }
+
   return false;
 }
 function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec, dt){
@@ -5974,8 +6144,14 @@ if (touchJoystick.active && (Math.abs(touchJoystick.moveX) > 0.02 || Math.abs(to
 }
 
 if (landed){
-  if (Math.abs(signedThrust) > 1e-4){
+  if (Math.abs(signedThrust) > 1e-5){
     landed = false;
+    _tmpVec2.copy(player.position).normalize();
+    if (player.position.length() >= PLANET_RADIUS){
+      player.position.addScaledVector(_tmpVec2, 1.5);
+    } else {
+      player.position.addScaledVector(_tmpVec2, -1.5);
+    }
   } else {
     velocity.set(0, 0, 0);
     currentThrottle = 0;
@@ -6012,18 +6188,21 @@ if (!landed){
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
 
+const hasAnyThrust = Math.abs(signedThrust) > 1e-5;
 const hitTerrain = resolveSolidTerrainCollision(player.position, velocity, 0.5);
+if (!hasUpwardThrust && !hasAnyThrust){
   if (hitTerrain){
     forceStopAfterLanding();
-  } else if (!hasUpwardThrust && checkSurfaceTouch(player.position)){
-    const brakeFactor = inWater ? 0.72 : 0.82;
+  } else if (checkSurfaceTouch(player.position)){
+    const brakeFactor = inWater ? 0.65 : 0.75;
     velocity.multiplyScalar(brakeFactor);
-    angularVelocityX *= 0.8;
-    angularVelocityZ *= 0.8;
-    if (velocity.length() < 0.025){
+    angularVelocityX *= 0.75;
+    angularVelocityZ *= 0.75;
+    if (velocity.length() < 0.08){
       forceStopAfterLanding();
     }
   }
+}
 } else {
   velocity.set(0, 0, 0);
   currentThrottle = 0;
@@ -6136,6 +6315,7 @@ for (let i = 0; i < routeRings.length; i++){
 
     syncReticleBankHackState();
     updateBanksAttackPlayer(nowMs);
+      rebuildAuthorLinksIfNeeded();
     updatePlayerShellReflection(nowMs);
     updatePeerLabelsScreenPosition();
     updateBankLabelsScreenPosition();
@@ -6255,7 +6435,7 @@ function loadStateFromJsonText(rawText){
     tokens = Number(nextTokens.toFixed(2));
   }
 
-  if (typeof parsed.buildMode === 'string' && ['sky', 'flat', 'cube'].includes(parsed.buildMode)){
+  if (typeof parsed.buildMode === 'string' && ['sky', 'flat', 'cube', 'random'].includes(parsed.buildMode)){
     buildMode = parsed.buildMode;
     store.set('build_mode', buildMode);
     updateReticleModeTag();
@@ -6313,7 +6493,8 @@ function loadStateFromJsonText(rawText){
         name: String(b.name || 'Bank'),
         arch: String(b.arch || 'ziggurat'),
         owner: String(b.owner || myPeerId),
-        mode: ['sky', 'flat', 'cube'].includes(b.mode) ? b.mode : 'sky',
+        mode: ['sky', 'flat', 'cube', 'random'].includes(b.mode) ? b.mode : 'sky',
+        shapeSeed: Number(b.shapeSeed || 0),
         tokens: Math.max(0, Number(b.tokens || 0)),
         dir: [Number(b.dir[0]) || 0, Number(b.dir[1]) || 1, Number(b.dir[2]) || 0],
         side: b.side === -1 ? -1 : 1,
