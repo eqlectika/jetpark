@@ -5645,7 +5645,24 @@ const modeSpan = document.createElement('span');
     const tokensSpan = document.createElement('span');
     tokensSpan.className = 'hist-amount in';
     tokensSpan.textContent = bank.tokens + '';
-
+const createdAtSpan = document.createElement('span');
+    createdAtSpan.style.color = '#94a3b8';
+    createdAtSpan.style.fontSize = '11px';
+    if (bank.ts){
+      const dt = new Date(Number(bank.ts));
+      createdAtSpan.textContent = Number.isNaN(dt.getTime())
+        ? ''
+        : dt.toLocaleString([], {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          });
+    } else {
+      createdAtSpan.textContent = '';
+    }
     if (cb) row.appendChild(cb);
     row.appendChild(nameSpan);
     row.appendChild(ownerSpan);
@@ -5657,8 +5674,10 @@ const modeSpan = document.createElement('span');
       statusSpan.textContent = [hasShield ? 'SHIELD' : '', hasAlarm ? 'ALARM' : ''].filter(Boolean).join('+');
       row.appendChild(statusSpan);
     }
-    row.appendChild(tokensSpan);
-
+row.appendChild(tokensSpan);
+    if (createdAtSpan.textContent){
+      row.appendChild(createdAtSpan);
+    }
     banksListEl.appendChild(row);
 
   });
@@ -6500,6 +6519,8 @@ function loadStateFromJsonText(rawText){
         side: b.side === -1 ? -1 : 1,
         surfaceR: Number(b.surfaceR || PLANET_RADIUS),
         color: Number(b.color || linePalette[0]),
+        alarmUntil: Number(b.alarmUntil || 0),
+        shieldUntil: Number(b.shieldUntil || 0),
         ts: Number(b.ts || Date.now())
       }));
   } else {
