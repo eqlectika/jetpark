@@ -543,7 +543,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
 <div class="modal-overlay" id="statsModal">
   <div class="modal-card">
     <div class="modal-head">
-      <h2>Stats</h2>
+
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
   <strong style="font-size:13px">State Backup</strong>
   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -6217,7 +6217,7 @@ function saveStateToFile(){
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  setBackupStatus('Сохранено');
+  setBackupStatus('Saved');
 }
 
 function loadStateFromJsonText(rawText){
