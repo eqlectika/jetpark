@@ -526,7 +526,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
   <button class="build-menu-item current" data-mode="sky">Sky</button>
   <button class="build-menu-item" data-mode="flat">Flat</button>
   <button class="build-menu-item" data-mode="cube">Cube</button>
-  <button class="build-menu-item" data-mode="random">Rndm</button>
+  <button class="build-menu-item" data-mode="random">Random</button>
 </div>
 
 <div id="peerLabelsLayer"></div>
@@ -3517,7 +3517,7 @@ if (!['sky', 'flat', 'cube', 'random'].includes(buildMode)) buildMode = 'sky';
 
 function updateReticleModeTag(){
   // reticleModeTag теперь <text> внутри SVG
-  reticleModeTag.textContent = buildMode.toUpperCase();
+  reticleModeTag.textContent = buildMode === 'random' ? 'RNDM' : buildMode.toUpperCase();
   buildMenu.querySelectorAll('.build-menu-item').forEach(btn => {
     btn.classList.toggle('current', btn.dataset.mode === buildMode);
   });
@@ -4179,7 +4179,7 @@ function syncReticleBankHackState(){
       : 'TAP TO SHAPE\u00A0\u00A0★\u00A0\u00A0LONG PRESS TO BUILD\u00A0\u00A0★\u00A0\u00A0';
   }
   if (reticleModeTag){
-    reticleModeTag.textContent = isBankAimed ? 'HACK' : buildMode.toUpperCase();
+    reticleModeTag.textContent = isBankAimed ? 'HACK' : (buildMode === 'random' ? 'RNDM' : buildMode.toUpperCase());
   }
 }
 
