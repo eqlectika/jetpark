@@ -527,6 +527,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
   <button class="build-menu-item" data-mode="flat">Flat</button>
   <button class="build-menu-item" data-mode="cube">Cube</button>
   <button class="build-menu-item" data-mode="random">Random</button>
+  <button class="build-menu-item" data-mode="river">River</button>
 </div>
 
 <div id="peerLabelsLayer"></div>
@@ -3513,11 +3514,13 @@ const banksGroup = new THREE.Group();
 scene.add(banksGroup);
 
 let buildMode = store.get('build_mode', 'sky');
-if (!['sky', 'flat', 'cube', 'random'].includes(buildMode)) buildMode = 'sky';
-
+if (!['sky', 'flat', 'cube', 'random', 'river'].includes(buildMode)) buildMode = 'sky';
+  
 function updateReticleModeTag(){
   // reticleModeTag теперь <text> внутри SVG
-  reticleModeTag.textContent = buildMode === 'random' ? 'RNDM' : buildMode.toUpperCase();
+  reticleModeTag.textContent = buildMode === 'random'
+    ? 'RNDM'
+    : (buildMode === 'river' ? 'RIVR' : buildMode.toUpperCase());
   buildMenu.querySelectorAll('.build-menu-item').forEach(btn => {
     btn.classList.toggle('current', btn.dataset.mode === buildMode);
   });
@@ -3881,14 +3884,16 @@ getDownTiltedCameraRay(BUILD_RAY_PITCH_RAD, origin, dir);
   const currentCount = Number(bankArchCounters[archName] || 0) + 1;
   bankArchCounters[archName] = currentCount;
   const displayName = `${archName.charAt(0).toUpperCase() + archName.slice(1)}-${currentCount}`;
-  const color = linePalette[(currentCount - 1) % linePalette.length];
+  const isRiverLake = buildMode === 'river';
+  const color = isRiverLake ? 0x1c9ef2 : linePalette[(currentCount - 1) % linePalette.length];
 
   const bank = {
     id: 'bank_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6),
-    name: displayName,
+    name: isRiverLake ? `Lake-${currentCount}` : displayName,
     arch: archName,
     owner: myPeerId,
-    mode: buildMode,
+    mode: isRiverLake ? 'flat' : buildMode,
+    isLake: isRiverLake,
     tokens: 0,
     dir: [surfDir.x, surfDir.y, surfDir.z],
     side,
@@ -4482,6 +4487,172 @@ function rebuildAuthorLinksIfNeeded(){
   }
 }
 rebuildAuthorLinksIfNeeded();
+
+/* =========================================================
+   RIVERS BETWEEN LAKES (SHIMMERING ARCS ON LAND ONLY)
+   ========================================================= */
+const WATER_FLOW_COLOR = new THREE.Color(0x1c9ef2);
+const riverFlowsGroup = new THREE.Group();
+scene.add(riverFlowsGroup);
+
+const riverFlowMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  uniforms: {
+    uTime: { value: 0 },
+    uColor: { value: WATER_FLOW_COLOR },
+    uOpacity: { value: 0.85 }
+  },
+  vertexShader: `
+    attribute float aAlong;
+    varying float vAlong;
+    varying vec3 vNormalView;
+    varying vec3 vViewDir;
+    uniform float uTime;
+    void main(){
+      vAlong = aAlong;
+      vec3 pos = position;
+      float shimmerWave = sin(aAlong * 18.0 - uTime * 3.2) * 1.4;
+      pos += normal * shimmerWave;
+      vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+      vNormalView = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mvPosition.xyz);
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  `,
+  fragmentShader: `
+    varying float vAlong;
+    varying vec3 vNormalView;
+    varying vec3 vViewDir;
+    uniform float uTime;
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    void main(){
+      float crystalPulse = 0.55 + 0.45 * sin(vAlong * 24.0 - uTime * 4.2 + sin(vAlong * 9.0 + uTime * 1.6));
+      float edgeGlow = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.55);
+      vec3 col = mix(uColor, vec3(0.72, 0.94, 1.0), 0.35 * crystalPulse);
+      float alpha = clamp(uOpacity * (0.45 + 0.55 * crystalPulse) * (0.45 + 0.55 * edgeGlow), 0.0, 0.9);
+      if (alpha < 0.01) discard;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `
+});
+
+let lastLakesHash = '';
+
+function isPointOnLandForRiver(pt){
+  const r = pt.length();
+  if (r < 0.001) return false;
+  const dir = pt.clone().divideScalar(r);
+  const info = sampleTerrainAtDir(dir);
+  if (info.isPassThrough) return false;
+  if (isInWaterLayer(pt)) return false;
+  return true;
+}
+
+function buildRiverRibbonGeometry(arcPoints, halfWidth = 2.6){
+  const positions = [];
+  const alongs = [];
+  const indices = [];
+
+  for (let i = 0; i < arcPoints.length; i++){
+    const curr = arcPoints[i];
+    const prev = arcPoints[Math.max(0, i - 1)];
+    const next = arcPoints[Math.min(arcPoints.length - 1, i + 1)];
+    const tangent = next.clone().sub(prev);
+    if (tangent.lengthSq() < 1e-8) tangent.set(1, 0, 0);
+    tangent.normalize();
+
+    const up = curr.clone().normalize();
+    const side = new THREE.Vector3().crossVectors(tangent, up);
+    if (side.lengthSq() < 1e-8) side.set(0, 1, 0);
+    side.normalize().multiplyScalar(halfWidth);
+
+    const left = curr.clone().add(side);
+    const right = curr.clone().sub(side);
+
+    positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
+    const tNorm = arcPoints.length > 1 ? i / (arcPoints.length - 1) : 0;
+    alongs.push(tNorm, tNorm);
+
+    if (i < arcPoints.length - 1){
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2);
+      indices.push(base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aAlong', new THREE.Float32BufferAttribute(alongs, 1));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function rebuildLakeRiversIfNeeded(){
+  const lakes = banks.filter(b => b && (b.isLake || b.name.startsWith('Lake-')) && Array.isArray(b.dir) && b.dir.length === 3);
+  const hash = lakes
+    .map(l => `${l.id}:${l.dir[0].toFixed(3)},${l.dir[1].toFixed(3)},${l.dir[2].toFixed(3)}`)
+    .join('|');
+  if (hash === lastLakesHash) return;
+  lastLakesHash = hash;
+
+  while (riverFlowsGroup.children.length > 0){
+    const child = riverFlowsGroup.children[0];
+    if (child.geometry) child.geometry.dispose();
+    riverFlowsGroup.remove(child);
+  }
+
+  if (lakes.length < 2) return;
+
+  const qStart = new THREE.Quaternion();
+  const qEnd = new THREE.Quaternion();
+  const qInterp = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i < lakes.length - 1; i++){
+    const dirA = new THREE.Vector3(lakes[i].dir[0], lakes[i].dir[1], lakes[i].dir[2]).normalize();
+    const dirB = new THREE.Vector3(lakes[i + 1].dir[0], lakes[i + 1].dir[1], lakes[i + 1].dir[2]).normalize();
+    const angle = dirA.angleTo(dirB);
+    const segments = Math.max(24, Math.min(120, Math.ceil(angle * 45)));
+
+    qStart.setFromUnitVectors(yAxis, dirA);
+    qEnd.setFromUnitVectors(yAxis, dirB);
+
+    let currentLandSegment = [];
+    for (let s = 0; s <= segments; s++){
+      const t = s / segments;
+      qInterp.slerpQuaternions(qStart, qEnd, t);
+      const pDir = new THREE.Vector3(0, 1, 0).applyQuaternion(qInterp).normalize();
+      const terrain = sampleTerrainAtDir(pDir);
+      const surfaceR = terrain.isPassThrough ? PLANET_RADIUS : (terrain.outerSolidR + 1.2);
+      const pt = pDir.multiplyScalar(surfaceR);
+
+      if (isPointOnLandForRiver(pt)){
+        currentLandSegment.push(pt);
+      } else if (currentLandSegment.length >= 2){
+        const ribbonGeo = buildRiverRibbonGeometry(currentLandSegment, 2.8);
+        riverFlowsGroup.add(new THREE.Mesh(ribbonGeo, riverFlowMat));
+        currentLandSegment = [];
+      } else {
+        currentLandSegment = [];
+      }
+    }
+
+    if (currentLandSegment.length >= 2){
+      const ribbonGeo = buildRiverRibbonGeometry(currentLandSegment, 2.8);
+      riverFlowsGroup.add(new THREE.Mesh(ribbonGeo, riverFlowMat));
+    }
+  }
+}
+
+function updateRiverFlows(nowMs, dt){
+  riverFlowMat.uniforms.uTime.value += dt;
+  rebuildLakeRiversIfNeeded();
+}
 /* =========================================================
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
