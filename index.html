@@ -3607,6 +3607,12 @@ function makeOwnerLabelSprite(text, colorHex){
 
 function buildBankMesh(bank){
   const group = new THREE.Group();
+  if (bank.isLake){
+    group.visible = false;
+    banksGroup.add(group);
+    return group;
+  }
+
 
   // Wireframe body
   const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -3827,7 +3833,18 @@ function disposeBankMesh(group){
   
 function refreshBankMesh(bank){
   let group = bankMeshes.get(bank.id);
+  if (bank.isLake){
+    if (!group){
+      group = buildBankMesh(bank);
+      bankMeshes.set(bank.id, group);
+    } else {
+      group.visible = false;
+    }
+    return;
+  }
   if (group){
+    group.visible = true;
+
     if (group.userData.ornament){
       group.remove(group.userData.ornament);
       disposeBankMesh(group.userData.ornament);
@@ -4194,7 +4211,8 @@ function updateBankTargetHighlight(activeBankId){
     const body = group.children[0];
     const edges = group.children[1];
     const bank = banks.find(b => b.id === id);
-    if (!bank || !body || !edges) continue;
+    if (!bank || bank.isLake || !body || !edges) continue;
+
     const isTarget = Boolean(activeBankId && id === activeBankId);
     if (isTarget){
       body.material.color.setHex(0xffffff);
@@ -4459,6 +4477,13 @@ function rebuildAuthorLinksIfNeeded(){
 
   for (const [, authorBanks] of byAuthor.entries()){
     if (authorBanks.length < 2) continue;
+    const endpointMat = new THREE.PointsMaterial({
+      color: authorBanks[0].color || 0x38bdf8,
+      size: 3,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.62
+    });
 
     const visited = new Set([0]);
     while (visited.size < authorBanks.length){
@@ -4511,17 +4536,29 @@ function rebuildAuthorLinksIfNeeded(){
         points.push(pDir.multiplyScalar(baseR + archOffset));
       }
 
+      const lineColor = bA.color || 0x38bdf8;
       const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
       const lineMat = new THREE.LineBasicMaterial({
-        color: bA.color || 0x38bdf8,
+        color: lineColor,
         transparent: true,
         opacity: 0.55
       });
       authorLinksGroup.add(new THREE.Line(lineGeo, lineMat));
+
+      const endpointsGeo = new THREE.BufferGeometry().setFromPoints([
+        points[0],
+        points[points.length - 1]
+      ]);
+      const endpointsMat = endpointMat.clone();
+      endpointsMat.color.setHex(lineColor);
+      authorLinksGroup.add(new THREE.Points(endpointsGeo, endpointsMat));
+
     }
+    endpointMat.dispose();
   }
 }
 rebuildAuthorLinksIfNeeded();
+
 
 /* =========================================================
    RIVERS BETWEEN LAKES (SHIMMERING ARCS ON LAND ONLY)
