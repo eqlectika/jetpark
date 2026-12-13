@@ -2728,9 +2728,10 @@ function mergeRemoteBanks(remoteList, senderName = null){
         tokens: effectiveTokens,
         ts: Math.max(curTs, incomingTs)
       });
-      if (mergedBank.tokens !== cur.tokens || mergedBank.mode !== cur.mode || mergedBank.owner !== cur.owner){
+      if (mergedBank.tokens !== cur.tokens || mergedBank.mode !== cur.mode || mergedBank.owner !== cur.owner || mergedBank.name !== cur.name){
         banks[existingIdx] = mergedBank;
         refreshBankMesh(mergedBank);
+        getOrCreateBankLabelEl(mergedBank);
         changed = true;
       }
     }
@@ -3238,10 +3239,15 @@ let superThrust = false;
 
 window.addEventListener('keydown', (e) => {
   if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-  if (e.code === 'Space' && !keys['Space']){
-    const now = performance.now();
-    if (now - lastSpaceTime < 250) superThrust = true;
-    lastSpaceTime = now;
+  if (e.code === 'Space'){
+    if (document.activeElement && document.activeElement.tagName === 'BUTTON'){
+      document.activeElement.blur();
+    }
+    if (!keys['Space']){
+      const now = performance.now();
+      if (now - lastSpaceTime < 250) superThrust = true;
+      lastSpaceTime = now;
+    }
   }
   keys[e.code] = true;
 });
@@ -3416,7 +3422,8 @@ function getOrCreateBankLabelEl(bank){
     bankLabelElements.set(bank.id, el);
   }
   const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
-  el.textContent = isAimed ? `★ ${bank.owner} ★` : bank.owner;
+  const labelText = bank.isLake ? bank.name : bank.owner;
+  el.textContent = isAimed ? `★ ${labelText} ★` : labelText;
   el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
   el.style.fontWeight = isAimed ? '700' : '400';
   el.style.textShadow = isAimed ? '0 0 8px #38bdf8' : 'none';
@@ -3437,7 +3444,8 @@ function updateBankLabelsScreenPosition(){
 for (const bank of banks){
     const el = getOrCreateBankLabelEl(bank);
     const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
-    el.textContent = isAimed ? `★ ${bank.owner} ★` : bank.owner;
+    const labelText = bank.isLake ? bank.name : bank.owner;
+    el.textContent = isAimed ? `★ ${labelText} ★` : labelText;
     el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
     el.style.fontWeight = isAimed ? '700' : '400';
     el.style.textShadow = isAimed ? '0 0 8px #38bdf8' : 'none';
@@ -3447,17 +3455,24 @@ for (const bank of banks){
       continue;
     }
 
-  group.updateWorldMatrix(true, true);
-  const body = group.children[0];
-  const topLocalY = body
-    ? body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5))
-    : 0;
-  const orn = group.userData.ornament;
-  const ornY = orn ? orn.position.y : topLocalY;
-  const ornScale = orn ? orn.scale.y : 0.12;
-  const tipLocalY = ornY + 1.2 * ornScale;
-  const anchorPos = group.localToWorld(new THREE.Vector3(0, tipLocalY, 0));
-  const projected = anchorPos.clone().project(camera);
+    let anchorPos;
+    if (bank.isLake){
+      const dir = new THREE.Vector3(bank.dir[0], bank.dir[1], bank.dir[2]).normalize();
+      const r = Number(bank.surfaceR || PLANET_RADIUS) + (bank.side === -1 ? -2.5 : 2.5);
+      anchorPos = dir.multiplyScalar(r);
+    } else {
+      group.updateWorldMatrix(true, true);
+      const body = group.children[0];
+      const topLocalY = body
+        ? body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5))
+        : 0;
+      const orn = group.userData.ornament;
+      const ornY = orn ? orn.position.y : topLocalY;
+      const ornScale = orn ? orn.scale.y : 0.12;
+      const tipLocalY = ornY + 1.2 * ornScale;
+      anchorPos = group.localToWorld(new THREE.Vector3(0, tipLocalY, 0));
+    }
+    const projected = anchorPos.clone().project(camera);
 
 
 
@@ -3987,12 +4002,25 @@ function closeBuildMenu(){
 buildMenu.querySelectorAll('.build-menu-item').forEach(btn => {
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
+    btn.blur();
     buildMode = btn.dataset.mode;
     store.set('build_mode', buildMode);
     updateReticleModeTag();
+    syncReticleBankHackState();
     closeBuildMenu();
   });
 });
+
+buildMenu.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter' || e.key === ' '){
+    e.preventDefault();
+    e.stopPropagation();
+    if (document.activeElement && buildMenu.contains(document.activeElement)){
+      document.activeElement.blur();
+    }
+    closeBuildMenu();
+  }
+}, true);
 
 attackBtn.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
@@ -5815,6 +5843,25 @@ function renderBanksTable(){
     nameSpan.style.color = '#' + bank.color.toString(16).padStart(6, '0');
     nameSpan.style.fontWeight = '600';
     nameSpan.textContent = bank.name;
+    if (isMine && bank.isLake){
+      nameSpan.style.cursor = 'pointer';
+      nameSpan.style.textDecoration = 'underline';
+      nameSpan.title = 'Tap to rename lake';
+      nameSpan.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextRaw = prompt('Lake name (1–24 chars):', bank.name);
+        if (nextRaw === null) return;
+        const cleanName = nextRaw.trim().slice(0, 24);
+        if (!cleanName || cleanName === bank.name) return;
+        bank.name = cleanName;
+        bank.ts = Date.now();
+        saveBanks();
+        getOrCreateBankLabelEl(bank);
+        updateBankLabelsScreenPosition();
+        publishBanksSync(true);
+        renderBanksTable();
+      });
+    }
 
     const ownerSpan = document.createElement('span');
     ownerSpan.style.color = isMine ? '#4ade80' : '#94a3b8';
@@ -6704,7 +6751,8 @@ function loadStateFromJsonText(rawText){
         name: String(b.name || 'Bank'),
         arch: String(b.arch || 'ziggurat'),
         owner: String(b.owner || myPeerId),
-        mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(b.mode) ? b.mode : 'sky', 
+        mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(b.mode) ? b.mode : 'sky',
+        isLake: Boolean(b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-'))),
         shapeSeed: Number(b.shapeSeed || 0),
         tokens: Math.max(0, Number(b.tokens || 0)),
         dir: [Number(b.dir[0]) || 0, Number(b.dir[1]) || 1, Number(b.dir[2]) || 0],
