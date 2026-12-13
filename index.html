@@ -2627,6 +2627,7 @@ function getPublicBanksSnapshot(){
       arch: b.arch,
       owner: b.owner,
       mode: b.mode,
+      isLake: Boolean(b.isLake),
       shapeSeed: Number(b.shapeSeed || 0),
       tokens: Number(b.tokens || 0),
       dir: Array.isArray(b.dir) ? b.dir : [1, 0, 0],
@@ -2700,7 +2701,7 @@ function mergeRemoteBanks(remoteList, senderName = null){
       arch: String(rb.arch || 'ziggurat'),
       owner: String(rb.owner || 'Peer'),
       mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(rb.mode) ? rb.mode : 'sky',
-
+      isLake: Boolean(rb.isLake || (typeof rb.name === 'string' && rb.name.startsWith('Lake-'))),
       shapeSeed: Number(rb.shapeSeed || 0),
       tokens: Math.max(0, Number(rb.tokens || 0)),
       dir: [Number(rb.dir[0]) || 0, Number(rb.dir[1]) || 1, Number(rb.dir[2]) || 0],
@@ -3010,15 +3011,14 @@ function connectMqttBroker(){
         const blockedBank = banks.find(b => b.id === data.bankId);
         appendChatLine('System', `Hack blocked: ${blockedBank ? blockedBank.name : 'Bank'} is protected by a shield.`);
         flushHackSession();
-      } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
+     } else if (data.type === 'BANK_REMOVED' && typeof data.bankId === 'string'){
         if (removeBankById(data.bankId, false)){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
             renderBanksTable();
           }
+        }
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
         mergeRemoteBanks(data.banks, data.sender);
-      }
-
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
 } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
