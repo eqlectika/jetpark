@@ -492,6 +492,36 @@ border:1px solid rgba(56, 189, 248, 0.25);
   height:1px;
   width:42px;
 }
+#systemFeed{
+  position:fixed;
+  top:15dvh;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:36;
+  width:min(70vw, 560px);
+  max-height:22dvh;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:4px;
+  pointer-events:none;
+  text-align:center;
+}
+#systemFeed .chat-line{
+  background:rgba(10,13,25,.65);
+  border:1px solid rgba(148,163,184,.25);
+  border-radius:6px;
+  padding:3px 10px;
+  font-size:12px;
+  line-height:1.3;
+  color:#e2e8f0;
+  text-shadow:0 1px 2px #000;
+}
+#systemFeed .chat-line span{
+  color:#38bdf8;
+  font-weight:700;
+}
 </style>
 </head>
 <body>
@@ -550,6 +580,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
 <div id="centerCrosshair" aria-hidden="true"></div>
 <div id="buildCrosshair" aria-hidden="true"></div>
   <div id="chatFeed"></div>
+  <div id="systemFeed"></div>
 <div class="bottom-bar">
   <div class="chat-dock">
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
@@ -1197,6 +1228,7 @@ const presenceBadge = document.getElementById('presenceBadge');
 const tokenBalanceEl = document.getElementById('tokenBalanceEl');
 tokenBalanceEl.textContent = Number.isInteger(tokens) ? tokens : tokens.toFixed(1);
 const chatFeed = document.getElementById('chatFeed');
+  const systemFeed = document.getElementById('systemFeed');
 const chatInput = document.getElementById('chatInput');
 const peerLabelsLayer = document.getElementById('peerLabelsLayer');
 const reticleWrapEl = document.getElementById('reticleWrap');
@@ -3084,20 +3116,27 @@ function scheduleNextBrokerReconnect(){
   }, 3000);
 }
 function appendChatLine(sender, text){
+  const isSystem = sender === 'System';
+  const targetFeed = (isSystem && systemFeed) ? systemFeed : chatFeed;
+
   const div = document.createElement('div');
   div.className = 'chat-line';
   const s = document.createElement('span');
   s.textContent = sender + ': ';
   div.appendChild(s);
   div.appendChild(document.createTextNode(text));
-  chatFeed.appendChild(div);
-  while (chatFeed.children.length > 5) chatFeed.removeChild(chatFeed.firstChild);
-  chatFeed.scrollTop = chatFeed.scrollHeight;
+  targetFeed.appendChild(div);
 
-  if (sender === 'System'){
+  const maxLines = isSystem ? 3 : 5;
+  while (targetFeed.children.length > maxLines){
+    targetFeed.removeChild(targetFeed.firstChild);
+  }
+  targetFeed.scrollTop = targetFeed.scrollHeight;
+
+  if (isSystem){
     setTimeout(() => {
-      if (div.parentNode === chatFeed){
-        chatFeed.removeChild(div);
+      if (div.parentNode === targetFeed){
+        targetFeed.removeChild(div);
       }
     }, 5000);
   }
