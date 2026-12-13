@@ -44,8 +44,8 @@ canvas{
 }
 
 .top-left-hud{
-  position:fixed;top:calc(env(safe-area-inset-top, 0px) + 16px);left:10px;z-index:40;
-  display:flex;align-items:center;gap:14px;font-size:13px;padding-bottom:4px;
+  position:fixed;bottom:max(8px,env(safe-area-inset-bottom));left:18px;z-index:40;
+  display:flex;align-items:center;gap:14px;font-size:13px;padding-bottom:6px;
 }
 .presence-badge{font-weight:700;letter-spacing:.3px}
 .presence-badge.alone{color:#94a3b8}
@@ -116,10 +116,11 @@ canvas{
 
 .bottom-bar{
   position:fixed;left:10px;right:10px;bottom:max(8px,env(safe-area-inset-bottom));z-index:40;
-  display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;
+  display:flex;align-items:center;justify-content:flex-end;gap:8px;pointer-events:none;
 }
 .chat-dock{
-  pointer-events:auto;display:flex;align-items:center;gap:6px;
+  display:none;
+  pointer-events:auto;align-items:center;gap:6px;
   transform:translateY(-2px);
   width:62vw;max-width:none;
 }
@@ -156,7 +157,7 @@ canvas{
 }
 
 #chatFeed{
-  position:fixed;left:10px;bottom:48px;z-index:35;
+  position:fixed;left:10px;bottom:76px;z-index:35;
   width:62vw;max-height:110px;overflow-y:auto;
   font-size:12px;line-height:1.35;pointer-events:none;
   display:flex;flex-direction:column;gap:2px;
@@ -166,10 +167,13 @@ canvas{
     font-size:10px;
     line-height:1.25;
     max-height:84px;
-    bottom:42px;
+    bottom:70px;
   }
 }
-
+.top-left-status{
+  position:fixed;top:calc(env(safe-area-inset-top, 0px) + 16px);left:10px;z-index:40;
+  display:flex;align-items:center;font-size:13px;padding-bottom:4px;
+}
 .chat-line{background:none;padding:1px 2px;color:#f1f5f9;text-shadow:0 1px 2px #000}
 .chat-line span{color:#38bdf8;font-weight:600}
 
@@ -485,8 +489,11 @@ border:1px solid rgba(56, 189, 248, 0.25);
 <body>
   <div class="ios-blur-fix"></div>
 
-<div class="top-left-hud">
+<div class="top-left-status">
   <span id="presenceBadge" class="presence-badge alone">Alone</span>
+</div>
+
+<div class="top-left-hud">
   <button id="topMvpBtn" class="top-btn" type="button">Top</button>
    <button id="toggleBankLabelsBtn" type="button">Sign</button>
     <button id="helpBtn" class="top-btn">Help</button>
@@ -505,13 +512,14 @@ border:1px solid rgba(56, 189, 248, 0.25);
     <svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true">
       <defs>
         <path id="reticleRingPath"
-              d="M 28,28 m -23,0 a 23,23 0 1,1 46,0 a 23,23 0 1,1 -46,0"/>
+              d="M 28,5 A 23,23 0 1,1 27.99,5"/>
       </defs>
 
-      <!-- текст по кругу -->
+      <!-- текст по кругу по часовой стрелке -->
       <text font-size="6" font-weight="700"
-            fill="currentColor" style="text-transform:uppercase">
-        <textPath id="reticleRingTextPath" href="#reticleRingPath" startOffset="50%" text-anchor="middle" textLength="144">TAP TO SHAPE&#160;&#160;★&#160;&#160;LONG PRESS TO BUILD&#160;&#160;★&#160;&#160;</textPath>
+            fill="currentColor" style="text-transform:uppercase"
+            transform="rotate(306 28 28)">
+        <textPath id="reticleRingTextPath" href="#reticleRingPath" startOffset="0%" text-anchor="start" textLength="142">TAP TO SHAPE&#160;&#160;★&#160;&#160;LONG PRESS TO BUILD&#160;&#160;★&#160;&#160;</textPath>
       </text>
       <!-- подпись режима внутри -->
       <text id="reticleModeTag" x="28" y="29" text-anchor="middle" dominant-baseline="middle"
@@ -2965,17 +2973,10 @@ function connectMqttBroker(){
           if (typeof statsModal !== 'undefined' && statsModal && statsModal.classList.contains('show') && typeof renderBanksTable === 'function'){
             renderBanksTable();
           }
-        }
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
         mergeRemoteBanks(data.banks, data.sender);
       }
-        else if (data.type === 'CHAT' && typeof data.text === 'string'){
-        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
-        appendChatLine(data.sender || 'Peer', data.text);
-        } else if (data.type === 'VOICE' && typeof data.audio === 'string'){
-        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
-        appendChatLine(data.sender || 'Peer', '[voice]');
-        playVoiceBase64(data.audio);
+
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
 } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
@@ -3107,117 +3108,6 @@ setInterval(() => {
   }
 }, 1500);
 
-function sendChat(){
-  const txt = chatInput.value.trim();
-  if (!txt) return;
-  appendChatLine(myPeerId, txt);
-  publishMqtt({ type: 'CHAT', text: txt });
-  chatInput.value = '';
-}
-chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); sendChat(); } });
-
-const pttBtn = document.getElementById('pttBtn');
-let mediaRecorder = null;
-let audioChunks = [];
-let pttStopTimer = null;
-let pttActive = false;
-
-function playVoiceBase64(dataUrl){
-  try{
-    const audio = new Audio(dataUrl);
-    audio.play().catch(() => {});
-  }catch{}
-}
-
-function blobToDataUrl(blob){
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
-function stopPushToTalk(){
-  if (pttStopTimer){
-    clearTimeout(pttStopTimer);
-    pttStopTimer = null;
-  }
-  pttActive = false;
-  if (pttBtn) pttBtn.classList.remove('recording');
-  if (mediaRecorder && mediaRecorder.state !== 'inactive'){
-    try{ mediaRecorder.stop(); }catch{}
-  }
-}
-
-async function startPushToTalk(e){
-  if (e){
-    e.preventDefault();
-    e.stopPropagation();
-  }
-  if (pttActive) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined'){
-    appendChatLine('System', 'Voice recording is not supported in this browser.');
-    return;
-  }
-
-  pttActive = true;
-  audioChunks = [];
-  if (pttBtn) pttBtn.classList.add('recording');
-
-  try{
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (!pttActive){
-      stream.getTracks().forEach(t => t.stop());
-      return;
-    }
-
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
-
-    mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-
-    mediaRecorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
-    };
-
-    mediaRecorder.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop());
-      const chunks = audioChunks;
-      audioChunks = [];
-      mediaRecorder = null;
-
-      if (!chunks.length) return;
-      const blob = new Blob(chunks, { type: mimeType || chunks[0].type || 'audio/webm' });
-      if (blob.size < 200) return;
-
-      const dataUrl = await blobToDataUrl(blob);
-      if (typeof dataUrl === 'string' && dataUrl.length < 350000){
-        appendChatLine(myPeerId, '[voice]');
-        publishMqtt({ type: 'VOICE', audio: dataUrl });
-      } else {
-        appendChatLine('System', 'Voice clip is too long for chat.');
-      }
-    };
-
-    mediaRecorder.start();
-    pttStopTimer = setTimeout(stopPushToTalk, 5000);
-  }catch{
-    stopPushToTalk();
-    appendChatLine('System', 'Microphone access denied.');
-  }
-}
-
-if (pttBtn){
-  pttBtn.addEventListener('pointerdown', startPushToTalk);
-  pttBtn.addEventListener('pointerup', stopPushToTalk);
-  pttBtn.addEventListener('pointercancel', stopPushToTalk);
-  pttBtn.addEventListener('pointerleave', () => {
-    if (pttActive) stopPushToTalk();
-  });
-}
-  
 function applyPeerIdInput(showSavedFlash = false){
   const v = peerIdInput.value.trim();
   if (/^[A-Za-z0-9_\-]{3,12}$/.test(v)){
