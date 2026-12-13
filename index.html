@@ -2422,6 +2422,36 @@ const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 let mqttClient = null;
 const remotePeers = new Map();
+const KNOWN_PEERS_TTL_MS = 24 * 60 * 60 * 1000;
+let knownPeers = store.get('known_peers', {});
+if (!knownPeers || typeof knownPeers !== 'object') knownPeers = {};
+
+function saveKnownPeers(){
+  const now = Date.now();
+  const pruned = {};
+  for (const [key, info] of Object.entries(knownPeers)){
+    if (!info || typeof info !== 'object') continue;
+    const lastSeen = Number(info.lastSeen || 0);
+    if (now - lastSeen <= KNOWN_PEERS_TTL_MS && info.label){
+      pruned[key] = {
+        label: String(info.label),
+        lastSeen
+      };
+    }
+  }
+  knownPeers = pruned;
+  store.set('known_peers', knownPeers);
+}
+
+function touchKnownPeer(peerKey, peerLabel, seenAtMs = Date.now()){
+  if (!peerKey) return;
+  knownPeers[peerKey] = {
+    label: String(peerLabel || peerKey),
+    lastSeen: seenAtMs
+  };
+  saveKnownPeers();
+}
+
 let lastPublishedPos = { x: player.position.x, y: player.position.y, z: player.position.z };
 const seenMsgIds = new Map();
 let lastStatePublishMs = 0;
@@ -2619,8 +2649,9 @@ function mergeRemoteBanks(remoteList, senderName = null){
       name: String(rb.name || 'Bank'),
       arch: String(rb.arch || 'ziggurat'),
       owner: String(rb.owner || 'Peer'),
-      mode: ['sky', 'flat', 'cube', 'random'].includes(rb.mode) ? rb.mode : 'sky',
-      shapeSeed: Number(b.shapeSeed || 0),
+      mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(rb.mode) ? rb.mode : 'sky',
+
+      shapeSeed: Number(rb.shapeSeed || 0),
       tokens: Math.max(0, Number(rb.tokens || 0)),
       dir: [Number(rb.dir[0]) || 0, Number(rb.dir[1]) || 1, Number(rb.dir[2]) || 0],
       side: rb.side === -1 ? -1 : 1,
@@ -2872,6 +2903,8 @@ function connectMqttBroker(){
           entry.mesh.quaternion.set(data.quat[0], data.quat[1], data.quat[2], data.quat[3]).normalize();
         }
         entry.lastSeen = now;
+                touchKnownPeer(peerKey, peerLabel, now);
+
         updatePresenceUI();
         if (!wasKnown){
           publishCurrentState(true);
@@ -3806,8 +3839,11 @@ function refreshBankMesh(bank){
     const orn = new THREE.Group();
     addArchAccentToParent(orn, bank.arch, 0, 0.12, bank.color, false);
     const body = group.children[0];
-    const topY = body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5));
+    const topY = (typeof body.userData.customTopY === 'number')
+      ? body.userData.customTopY
+      : (body.position.y + (body.geometry.type === 'CylinderGeometry' ? 0.5 : (body.scale.y * 0.5)));
     orn.position.set(0, topY, 0);
+
     group.add(orn);
     group.userData.ornament = orn;
     group.updateMatrixWorld(true);
@@ -4035,17 +4071,16 @@ attackBtn.addEventListener('pointermove', (e) => {
     if (bankLongPressTimer){ clearTimeout(bankLongPressTimer); bankLongPressTimer = null; }
   }
   if (bankPressMoved){
-    
-const nx = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - bankBtnDrag.ox));
-const ny = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - bankBtnDrag.oy));
-
+    const nx = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - bankBtnDrag.ox));
+    const ny = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - bankBtnDrag.oy));
 
     reticleWrapEl.style.left = nx + 'px';
     reticleWrapEl.style.top = ny + 'px';
     reticleWrapEl.style.right = 'auto';
     reticleWrapEl.style.bottom = 'auto';
+    store.set('reticle_pos', { left: nx, top: ny });
   }
-  store.set('reticle_pos', { left: nx, top: ny });
+
 
 });
 
@@ -5676,7 +5711,11 @@ if (smeltBanksBtn){
     selectedBankIds.clear();
     selectedBankIds.add(primary.id);
 
-    appendExpenseEntry(0, `Smelt ${secondary.name} into ${primary.name}`);
+    const smeltedTotal = Number(Number(secondary.tokens || 0).toFixed(2));
+    if (smeltedTotal > 0){
+      appendExpenseEntry(smeltedTotal, `Smelt ${secondary.name} into ${primary.name}`);
+    }
+
     saveBanks();
     refreshBankMesh(primary);
     publishBanksSync(true);
@@ -5927,11 +5966,15 @@ function refreshRecipientSelect(){
   burnOpt.textContent = 'Burn';
   recipientSelect.appendChild(burnOpt);
 
+  const nowPeersMs = Date.now();
+  const savedPeerNames = Object.values(knownPeers)
+    .filter(p => p && (nowPeersMs - Number(p.lastSeen || 0)) <= KNOWN_PEERS_TTL_MS)
+    .map(p => p.label);
+  const livePeerNames = Array.from(remotePeers.values()).map(e => e.label);
   const peerNames = Array.from(new Set(
-    Array.from(remotePeers.values())
-      .map(e => e.label)
-      .filter(name => name && name !== myPeerId)
+    [...livePeerNames, ...savedPeerNames].filter(name => name && name !== myPeerId)
   ));
+
 
   if (!peerNames.length){
     const emptyOpt = document.createElement('option');
@@ -6499,6 +6542,8 @@ for (let i = 0; i < routeRings.length; i++){
     }
 
     updateRouteRingsFade(nowMs);
+        updateBanksAnimation(elapsedTimeSec);
+
     updateAutoHack(nowMs);
     updateCentralCrystal(nowMs, dt); 
         updateChristmasTreeDrop(nowMs);
@@ -6625,7 +6670,7 @@ function loadStateFromJsonText(rawText){
     tokens = Number(nextTokens.toFixed(2));
   }
 
-  if (typeof parsed.buildMode === 'string' && ['sky', 'flat', 'cube', 'random'].includes(parsed.buildMode)){
+  if (typeof parsed.buildMode === 'string' && ['sky', 'flat', 'cube', 'random', 'river'].includes(parsed.buildMode)){ 
     buildMode = parsed.buildMode;
     store.set('build_mode', buildMode);
     updateReticleModeTag();
@@ -6683,7 +6728,7 @@ function loadStateFromJsonText(rawText){
         name: String(b.name || 'Bank'),
         arch: String(b.arch || 'ziggurat'),
         owner: String(b.owner || myPeerId),
-        mode: ['sky', 'flat', 'cube', 'random'].includes(b.mode) ? b.mode : 'sky',
+        mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(b.mode) ? b.mode : 'sky', 
         shapeSeed: Number(b.shapeSeed || 0),
         tokens: Math.max(0, Number(b.tokens || 0)),
         dir: [Number(b.dir[0]) || 0, Number(b.dir[1]) || 1, Number(b.dir[2]) || 0],
