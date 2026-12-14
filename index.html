@@ -2801,7 +2801,7 @@ function mergeRemoteBanks(remoteList, senderName = null){
       arch: String(rb.arch || 'ziggurat'),
       owner: String(rb.owner || 'Peer'),
       mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(rb.mode) ? rb.mode : 'sky',
-      isLake: Boolean(rb.isLake || (typeof rb.name === 'string' && rb.name.startsWith('Lake-'))),
+      isLake: Boolean(rb.isLake || (typeof rb.name === 'string' && rb.name.startsWith('Lake-')) || Number(rb.color) === 0x1c9ef2),
       shapeSeed: Number(rb.shapeSeed || 0),
       tokens: Math.max(0, Number(rb.tokens || 0)),
       dir: [Number(rb.dir[0]) || 0, Number(rb.dir[1]) || 1, Number(rb.dir[2]) || 0],
@@ -3522,7 +3522,7 @@ function getOrCreateBankLabelEl(bank){
     bankLabelElements.set(bank.id, el);
   }
   const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
-  const labelText = bank.isLake ? bank.name : bank.owner;
+  const labelText = bank.name;
   el.textContent = isAimed ? `★ ${labelText} ★` : labelText;
   el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
   el.style.fontWeight = isAimed ? '700' : '400';
@@ -3544,7 +3544,7 @@ function updateBankLabelsScreenPosition(){
 for (const bank of banks){
     const el = getOrCreateBankLabelEl(bank);
     const isAimed = Boolean(targetedCenterBank && targetedCenterBank.id === bank.id);
-    const labelText = bank.isLake ? bank.name : bank.owner;
+    const labelText = bank.name;
     el.textContent = isAimed ? `★ ${labelText} ★` : labelText;
     el.style.color = isAimed ? '#ffffff' : ('#' + bank.color.toString(16).padStart(6, '0'));
     el.style.fontWeight = isAimed ? '700' : '400';
@@ -4129,7 +4129,21 @@ function getDownTiltedCameraRay(pitchDownRad, outOrigin, outDir){
   }
   outDir.applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).normalize();
 }
-  
+function generateLakeName() {
+  const consonants = "bdfghklmnprstvz";
+  const vowels = "aeiou";
+
+  const pick = s => s[Math.floor(Math.random() * s.length)];
+
+  let name = "";
+  const syllables = 2 + Math.floor(Math.random() * 2);
+
+  for (let i = 0; i < syllables; i++) {
+    name += pick(consonants) + pick(vowels);
+  }
+
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 function createBankAtCenter(){
   if (tokens < 1) return null;
 
@@ -4181,13 +4195,13 @@ getDownTiltedCameraRay(BUILD_RAY_PITCH_RAD, origin, dir);
 
   const currentCount = Number(bankArchCounters[archName] || 0) + 1;
   bankArchCounters[archName] = currentCount;
-  const displayName = `${archName.charAt(0).toUpperCase() + archName.slice(1)}-${currentCount}`;
   const isRiverLake = buildMode === 'river';
+  const generatedName = generateLakeName();
   const color = isRiverLake ? 0x1c9ef2 : linePalette[(currentCount - 1) % linePalette.length];
 
   const bank = {
     id: 'bank_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6),
-    name: isRiverLake ? `Lake-${currentCount}` : displayName,
+    name: generatedName,
     arch: archName,
     owner: myPeerId,
     mode: isRiverLake ? 'flat' : buildMode,
@@ -4203,7 +4217,7 @@ getDownTiltedCameraRay(BUILD_RAY_PITCH_RAD, origin, dir);
   banks.unshift(bank);
   saveBanks();
   refreshBankMesh(bank);
-  const spentOnCreate = Math.abs(recordTokenDelta(-1, `Create ${displayName}`, true));
+  const spentOnCreate = Math.abs(recordTokenDelta(-1, `Create ${generatedName}`, true));
   if (spentOnCreate <= 0) return null;
 
   routeAuthorFee(BANK_AUTHOR_FEE, 'bank_build');
@@ -4952,7 +4966,7 @@ function buildRiverRibbonGeometry(arcPoints, halfWidth = 2.6){
 }
 
 function rebuildLakeRiversIfNeeded(){
-  const lakes = banks.filter(b => b && (b.isLake || b.name.startsWith('Lake-')) && Array.isArray(b.dir) && b.dir.length === 3);
+  const lakes = banks.filter(b => b && (b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-')) || Number(b.color) === 0x1c9ef2) && Array.isArray(b.dir) && b.dir.length === 3);
   const hash = lakes
     .map(l => `${l.id}:${l.dir[0].toFixed(3)},${l.dir[1].toFixed(3)},${l.dir[2].toFixed(3)}`)
     .join('|');
@@ -7072,7 +7086,7 @@ function loadStateFromJsonText(rawText){
         arch: String(b.arch || 'ziggurat'),
         owner: String(b.owner || myPeerId),
         mode: ['sky', 'flat', 'cube', 'random', 'river'].includes(b.mode) ? b.mode : 'sky',
-        isLake: Boolean(b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-'))),
+        isLake: Boolean(b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-')) || Number(b.color) === 0x1c9ef2),
         shapeSeed: Number(b.shapeSeed || 0),
         tokens: Math.max(0, Number(b.tokens || 0)),
         dir: [Number(b.dir[0]) || 0, Number(b.dir[1]) || 1, Number(b.dir[2]) || 0],
