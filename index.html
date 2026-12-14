@@ -458,10 +458,32 @@ canvas#statsChart:active{cursor:grabbing}
   top:50%;
   transform:translate(-50%, -50%);
   border-radius:50%;
-border:1px solid rgba(56, 189, 248, 0.25);
+  border:none;
   z-index:30;
   pointer-events:none;
   box-sizing:border-box;
+}
+
+#centerCrosshairSvg{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  overflow:visible;
+}
+
+#centerCrosshairSvg .ch-ring{
+  fill:none;
+  stroke:rgba(56,189,248,0.25);
+  stroke-width:0.8;
+  vector-effect:non-scaling-stroke;
+}
+
+#centerCrosshairSvg .ch-tick{
+  stroke:rgba(56,189,248,0.60);
+  stroke-width:0.5;
+  vector-effect:non-scaling-stroke;
+  stroke-linecap:round;
 }
 
 
@@ -600,8 +622,15 @@ border:1px solid rgba(56, 189, 248, 0.25);
 </div>
 
 <div id="peerLabelsLayer"></div>
-<div id="centerCrosshair" aria-hidden="true"></div>
-<div id="buildCrosshair" aria-hidden="true"></div>
+<div id="centerCrosshair" aria-hidden="true">
+  <svg id="centerCrosshairSvg" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <circle class="ch-ring" cx="50" cy="50" r="49"/>
+    <line class="ch-tick" x1="50" y1="0" x2="50" y2="5" transform="rotate(45 50 50)"/>
+    <line class="ch-tick" x1="50" y1="0" x2="50" y2="5" transform="rotate(135 50 50)"/>
+    <line class="ch-tick" x1="50" y1="0" x2="50" y2="5" transform="rotate(225 50 50)"/>
+    <line class="ch-tick" x1="50" y1="0" x2="50" y2="5" transform="rotate(315 50 50)"/>
+  </svg>
+</div><div id="buildCrosshair" aria-hidden="true"></div>
   <div id="chatFeed"></div>
   <div id="systemFeed"></div>
 <div class="bottom-bar">
