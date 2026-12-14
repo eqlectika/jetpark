@@ -44,8 +44,8 @@ canvas{
 }
 
 .top-left-hud{
-  position:fixed;bottom:max(8px,env(safe-area-inset-bottom));left:18px;z-index:40;
-  display:flex;align-items:center;gap:14px;font-size:13px;padding-bottom:6px;
+  position:fixed;top:calc(env(safe-area-inset-top, 0px) + 16px);left:50%;transform:translateX(-50%);z-index:40;
+  display:flex;align-items:center;gap:14px;font-size:13px;padding-bottom:4px;
 }
 .presence-badge{font-weight:700;letter-spacing:.3px}
 .presence-badge.alone{color:#94a3b8}
@@ -150,10 +150,11 @@ canvas{
 }
 
 .token-dock{
+  position:fixed;left:50%;bottom:max(8px,env(safe-area-inset-bottom));z-index:41;
   pointer-events:auto;background:rgba(10,13,25,.75);
   border:1px solid rgba(148,163,184,1.0);border-radius:24px;
   padding:4px 8px;font-size:12px;font-weight:700;color:#fbbf24;cursor:pointer;white-space:nowrap;
-  transform:translateY(-2px);
+  transform:translate(-50%,-2px);
 }
 
 #chatFeed{
@@ -586,7 +587,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
     <button id="pttBtn" class="ptt-btn" type="button" title="Hold to talk">PTT</button>
   </div>
-  <div class="token-dock" id="tokenCounterDock"><span id="tokenBalanceEl">100</span> JP</div>
+  <div class="token-dock" id="tokenCounterDock"><span id="tokenBalanceEl">10</span> JP</div>
 </div>
 
 <div class="modal-overlay" id="statsModal">
@@ -852,7 +853,7 @@ store.set('peer_id', myPeerId);
 const clientId = 'oip_' + Math.random().toString(16).slice(2, 10);
 
 if (!store.get('initialized', false)){
-  store.set('tokens', 2);
+  store.set('tokens', 10);
   store.set('initialized', true);
 }
 
@@ -5931,51 +5932,47 @@ selectAllBanksBtn.addEventListener('click', () => {
 withdrawSelectedBanksBtn.addEventListener('click', () => {
   if (!selectedBankIds.size) return;
 
-const playerOutside = isPlayerOutsideBoundary(player.position);
+  const nowTs = Date.now();
   let totalWithdrawn = 0;
-  const toRemove = [];
-  const archDecrements = {};
+  const drainedIds = [];
 
   for (const bank of banks){
-    if (selectedBankIds.has(bank.id) && bank.owner === myPeerId){
-      const bankOutside = Number(bank.surfaceR || PLANET_RADIUS) >= PLANET_BOUNDARY_R && bank.side !== -1;
-      if (bankOutside !== playerOutside) continue;
-      totalWithdrawn += Number(bank.tokens || 0);
-      toRemove.push(bank.id);
-      archDecrements[bank.arch] = (archDecrements[bank.arch] || 0) + 1;
+    if (!selectedBankIds.has(bank.id) || bank.owner !== myPeerId) continue;
+
+    const currentBankTokens = Math.max(0, Number(bank.tokens || 0));
+    if (currentBankTokens > 0){
+      totalWithdrawn = Number((totalWithdrawn + currentBankTokens).toFixed(2));
+      bank.tokens = 0;
+      bank.ts = nowTs;
+
+      publishMqtt({
+        type: 'BANK_HACK_DRAIN',
+        bankId: bank.id,
+        owner: bank.owner,
+        amount: currentBankTokens,
+        nextTokens: 0
+      }, { queueWhenAlone: true });
     }
+
+    drainedIds.push(bank.id);
   }
 
-  if (totalWithdrawn <= 0){
+  if (!drainedIds.length){
     selectedBankIds.clear();
     renderBanksTable();
     return;
   }
 
-  recordTokenDelta(totalWithdrawn, 'Withdrawal', false);
-
-  for (const id of toRemove){
-    const mesh = bankMeshes.get(id);
-    if (mesh){
-      disposeBankMesh(mesh);
-      banksGroup.remove(mesh);
-      bankMeshes.delete(id);
-    }
+  if (totalWithdrawn > 0){
+    recordTokenDelta(totalWithdrawn, 'Withdrawal', false);
   }
 
-  banks = banks.filter(b => !toRemove.includes(b.id));
-
-  for (const arch in archDecrements){
-    if (bankArchCounters[arch] !== undefined){
-      bankArchCounters[arch] = Math.max(0, Number(bankArchCounters[arch]) - archDecrements[arch]);
-    }
+  for (const id of drainedIds){
+    removeBankById(id, true);
   }
 
-selectedBankIds.clear();
+  selectedBankIds.clear();
   saveBanks();
-  for (const id of toRemove){
-    publishMqtt({ type: 'BANK_REMOVED', bankId: id }, { queueWhenAlone: true });
-  }
   publishBanksSync(true);
   renderBanksTable();
 });
