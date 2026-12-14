@@ -104,6 +104,9 @@ canvas{
   border-radius:8px;
   padding:6px;
   min-width:120px;
+  max-height:calc(100dvh - 16px);
+  overflow-y:auto;
+  touch-action:pan-y;
 }
 #buildMenu.show{display:flex}
 .build-menu-item{
@@ -1520,6 +1523,14 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   updateBuildCrosshairPosition();
+  clampReticleToViewport();
+  if (buildMenu.classList.contains('show')) openBuildMenu();
+});
+  window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    clampReticleToViewport();
+    if (buildMenu.classList.contains('show')) openBuildMenu();
+  }, 300);
 });
 updateBuildCrosshairPosition();
 
@@ -3624,6 +3635,20 @@ function updateReticleModeTag(){
   });
 }
 updateReticleModeTag();
+function clampReticleToViewport(){
+  const w = Math.max(0, window.innerWidth - 56);
+  const h = Math.max(0, window.innerHeight - 56);
+  // если задано через left/top — клампим; если через right/bottom — переводим в left/top
+  const rect = reticleWrapEl.getBoundingClientRect();
+  const nx = Math.max(0, Math.min(w, rect.left));
+  const ny = Math.max(0, Math.min(h, rect.top));
+  reticleWrapEl.style.left = nx + 'px';
+  reticleWrapEl.style.top = ny + 'px';
+  reticleWrapEl.style.right = 'auto';
+  reticleWrapEl.style.bottom = 'auto';
+  store.set('reticle_pos', { left: nx, top: ny });
+}
+
 const savedReticlePos = store.get('reticle_pos', null);
 if (savedReticlePos && typeof savedReticlePos.left === 'number' && typeof savedReticlePos.top === 'number'){
   reticleWrapEl.style.left = Math.max(0, Math.min(window.innerWidth - 56, savedReticlePos.left)) + 'px';
@@ -3631,6 +3656,7 @@ if (savedReticlePos && typeof savedReticlePos.left === 'number' && typeof savedR
   reticleWrapEl.style.right = 'auto';
   reticleWrapEl.style.bottom = 'auto';
 }
+clampReticleToViewport();
 
 function nearestArchForDir(dir){
   let best = centerObjects[0];
@@ -4268,11 +4294,38 @@ function stopBankBuilding(){
 
 
 function openBuildMenu(){
-  const r = reticleWrapEl.getBoundingClientRect();
-  buildMenu.style.left = Math.max(8, Math.min(window.innerWidth - 140, r.right - 130)) + 'px';
-  buildMenu.style.top = Math.max(8, r.top - 130) + 'px';
   buildMenu.classList.add('show');
   updateReticleModeTag();
+
+  // Сначала показать, чтобы измерить реальные размеры
+  const menuRect = buildMenu.getBoundingClientRect();
+  const menuW = menuRect.width || 140;
+  const menuH = menuRect.height || 320;
+
+  const r = reticleWrapEl.getBoundingClientRect();
+  const margin = 8;
+
+  // Горизонталь: по умолчанию слева от кнопки, но не вылезая за экран
+  let left = r.right - menuW;
+  if (left < margin) left = margin;
+  if (left + menuW > window.innerWidth - margin) left = window.innerWidth - margin - menuW;
+
+  // Вертикаль: над кнопкой, если влезает; иначе под кнопкой; иначе прижать к экрану
+  let top = r.top - menuH - margin;
+  if (top < margin){
+    const below = r.bottom + margin;
+    if (below + menuH <= window.innerHeight - margin){
+      top = below;
+    } else {
+      top = Math.max(margin, window.innerHeight - margin - menuH);
+    }
+  }
+  if (top + menuH > window.innerHeight - margin){
+    top = window.innerHeight - margin - menuH;
+  }
+
+  buildMenu.style.left = left + 'px';
+  buildMenu.style.top = top + 'px';
 }
 function closeBuildMenu(){
   buildMenu.classList.remove('show');
