@@ -5538,8 +5538,10 @@ deleteSelectedHistBtn.addEventListener('click', () => {
 });
 
 maxTransferBtn.addEventListener('click', () => {
-  transferAmountInput.value = Math.max(0, Number(tokens.toFixed(2)));
+  const maxSendable = tokens / 1.01;
+  transferAmountInput.value = Math.max(0, Number(maxSendable.toFixed(2)));
 });
+
 
 const recipientCustomInput = document.getElementById('recipientCustom');
 const sendTokensBtnEl = document.getElementById('sendTokensBtn');
@@ -5558,7 +5560,7 @@ sendTokensBtnEl.addEventListener('click', () => {
   const customTo = recipientCustomInput.value.trim();
   const selectedVal = recipientSelect.value;
   const amt = parseFloat(transferAmountInput.value);
-  if (isNaN(amt) || amt <= 0 || tokens < amt) return;
+  if (isNaN(amt) || amt <= 0) return;
 
   sendTokensBtnEl.disabled = true;
   try{
@@ -5573,15 +5575,18 @@ sendTokensBtnEl.addEventListener('click', () => {
     if (!to || to === myPeerId) return;
 
     const fee = Number((amt * 0.01).toFixed(2));
-    const net = Number((amt - fee).toFixed(2));
-    const actualSpent = Math.abs(recordTokenDelta(-amt, `Transfer to ${to}`, true));
+    const totalDebit = Number((amt + fee).toFixed(2));
+    if (tokens < totalDebit) return;
+
+    const actualSpent = Math.abs(recordTokenDelta(-totalDebit, `Transfer to ${to} (fee ${fee})`, true));
     if (actualSpent > 0){
       if (fee > 0) routeAuthorFee(fee, 'transfer');
-      publishMqtt({ type: 'TRANSFER', to, amount: net }, { queueWhenAlone: true });
+      publishMqtt({ type: 'TRANSFER', to, amount: amt }, { queueWhenAlone: true });
       transferAmountInput.value = '';
       drawChart();
       renderExpenseHistory();
     }
+
   } finally {
     setTimeout(() => { sendTokensBtnEl.disabled = false; }, 250);
   }
