@@ -523,6 +523,19 @@ border:1px solid rgba(56, 189, 248, 0.25);
   color:#38bdf8;
   font-weight:700;
 }
+#gyro-line {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 32;
+  width: 377px;
+  height: 1px;
+  background: #00ff00;
+  opacity: 0.5;
+  pointer-events: none;
+  transform: translate3d(-50%, -50%, 0) translateY(0px) rotate(0deg);
+  transform-origin: center center;
+}
 </style>
 </head>
 <body>
@@ -538,7 +551,7 @@ border:1px solid rgba(56, 189, 248, 0.25);
     <button id="helpBtn" class="top-btn">Help</button>
 </div>
 
-
+<div id="gyro-line" aria-hidden="true"></div>
 <div class="top-right-hud">
   <input id="peerIdInput" type="text" maxlength="12" spellcheck="false" autocomplete="off" placeholder="Peer-XXXX">
 </div>
@@ -1274,26 +1287,35 @@ const throttleArea = document.getElementById('throttleArea');
 const controlArea = document.getElementById('controlArea');
 const activeTouches = { throttle: null, control: null };
 
+let throttleAnchorY = null;
+
 function updateThrottle(e){
+  if (throttleAnchorY === null){
+    currentThrottle = 0;
+    return;
+  }
   const rect = throttleArea.getBoundingClientRect();
-  const centerY = rect.top + rect.height / 2;
-  currentThrottle = e.clientY < centerY
-    ? 1 - ((e.clientY - rect.top) / (rect.height / 2))
-    : -((e.clientY - centerY) / (rect.height / 2));
-  currentThrottle = Math.max(-1, Math.min(1, currentThrottle));
+  const travelRange = Math.max(40, rect.height * 0.45);
+  const deltaY = throttleAnchorY - e.clientY; // вверх от точки касания -> положительное значение
+  currentThrottle = Math.max(-1, Math.min(1, deltaY / travelRange));
 }
+
 throttleArea.addEventListener('pointerdown', (e) => {
   throttleArea.setPointerCapture(e.pointerId);
   activeTouches.throttle = e.pointerId;
-  updateThrottle(e);
+  throttleAnchorY = e.clientY;
+  currentThrottle = 0;
 });
+
 throttleArea.addEventListener('pointermove', (e) => {
   if (e.pointerId === activeTouches.throttle) updateThrottle(e);
 });
+
 const resetThrottle = (e) => {
   if (e.pointerId === activeTouches.throttle){
     throttleArea.releasePointerCapture(e.pointerId);
     activeTouches.throttle = null;
+    throttleAnchorY = null;
     currentThrottle = 0;
   }
 };
@@ -1471,6 +1493,48 @@ window.addEventListener('resize', () => {
   updateBuildCrosshairPosition();
 });
 updateBuildCrosshairPosition();
+
+const gyroLine = document.getElementById('gyro-line');
+let gyroOffsetY = 0;
+let gyroAngleDeg = 0;
+
+function handleGyroOrientation(event) {
+  const beta = typeof event.beta === 'number' ? event.beta : 0;
+  const gamma = typeof event.gamma === 'number' ? event.gamma : 0;
+
+  const clampedGamma = Math.max(-45, Math.min(45, gamma));
+  const clampedBeta = Math.max(-45, Math.min(45, beta - 45));
+  const maxShiftPx = Math.max(40, window.innerHeight * 0.35);
+
+  gyroAngleDeg = clampedGamma;
+  gyroOffsetY = Math.max(-maxShiftPx, Math.min(maxShiftPx, clampedBeta * 1.5));
+}
+
+function renderGyroLine() {
+  if (gyroLine) {
+    gyroLine.style.transform =
+      `translate(-50%, -50%) translateY(${gyroOffsetY.toFixed(1)}px) rotate(${gyroAngleDeg.toFixed(1)}deg)`;
+  }
+}
+
+if (window.DeviceOrientationEvent) {
+  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+    // На iOS доступ к датчикам запрашивается по жесту пользователя
+    window.addEventListener('pointerdown', function requestGyroOnce() {
+      DeviceOrientationEvent.requestPermission()
+        .then((state) => {
+          if (state === 'granted') {
+            window.addEventListener('deviceorientation', handleGyroOrientation);
+          }
+        })
+        .catch(() => {});
+      window.removeEventListener('pointerdown', requestGyroOnce);
+    });
+  } else {
+    window.addEventListener('deviceorientation', handleGyroOrientation);
+  }
+}
+
 function refreshIosBlurFixOnResume(){
   let blurFixEl = document.querySelector('.ios-blur-fix');
   if (!blurFixEl){
@@ -3630,7 +3694,59 @@ const topLocalY = (typeof body.userData.customTopY === 'number')
   banksGroup.add(group);
   return group;
 }
+function createConeDegreeScale(radius, yLocal = 0, colorHex = 0x38bdf8){
+  const scaleGroup = new THREE.Group();
+  scaleGroup.name = 'coneDegreeScale';
+  scaleGroup.position.set(0, yLocal, 0);
 
+  const circleSegments = 72;
+  const circlePoints = [];
+  for (let i = 0; i <= circleSegments; i++){
+    const angle = (i / circleSegments) * Math.PI * 2;
+    circlePoints.push(
+      new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius)
+    );
+  }
+  const circleGeo = new THREE.BufferGeometry().setFromPoints(circlePoints);
+  const circleMat = new THREE.LineBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.55
+  });
+  scaleGroup.add(new THREE.Line(circleGeo, circleMat));
+
+  const tickPoints = [];
+  for (let deg = 0; deg < 360; deg += 10){
+    const rad = THREE.MathUtils.degToRad(deg);
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+
+    let tickLen = radius * 0.08;
+    if (deg % 90 === 0){
+      tickLen = radius * 0.22;
+    } else if (deg % 30 === 0){
+      tickLen = radius * 0.14;
+    }
+
+    const rInner = Math.max(0.05, radius - tickLen * 0.4);
+    const rOuter = radius + tickLen * 0.6;
+
+    tickPoints.push(
+      new THREE.Vector3(cosA * rInner, 0, sinA * rInner),
+      new THREE.Vector3(cosA * rOuter, 0, sinA * rOuter)
+    );
+  }
+
+  const ticksGeo = new THREE.BufferGeometry().setFromPoints(tickPoints);
+  const ticksMat = new THREE.LineBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.95
+  });
+  scaleGroup.add(new THREE.LineSegments(ticksGeo, ticksMat));
+
+  return scaleGroup;
+}
 function applyBankShape(group, bank){
   const body = group.children[0];
   const edges = group.children[1];
@@ -3666,6 +3782,26 @@ function applyBankShape(group, bank){
     body.geometry = new THREE.CylinderGeometry(r, r, h, 24, 1, false);
     edges.geometry.dispose();
     edges.geometry = new THREE.EdgesGeometry(body.geometry);
+    } else if (bank.mode === 'cone'){
+    const r = Math.max(0.5, scaleBase * 0.8);
+    const h = Math.max(0.8, scaleBase * 1.35);
+    body.geometry.dispose();
+    body.geometry = new THREE.ConeGeometry(r, h, 18, 1, false);
+    edges.geometry.dispose();
+    edges.geometry = new THREE.EdgesGeometry(body.geometry);
+    const oldScale = body.getObjectByName('coneDegreeScale');
+    if (oldScale){
+      body.remove(oldScale);
+      oldScale.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+      });
+    }
+    const degreeScale = createConeDegreeScale(r * 1.02, -h * 0.5, color);
+    body.add(degreeScale);
+    body.position.set(0, h * 0.5, 0);
+    edges.position.copy(body.position);
+
     body.position.set(0, h * 0.5, 0);
     edges.position.copy(body.position);
   } else if (bank.mode === 'tetra'){
@@ -6479,6 +6615,7 @@ applyWireframeMode();
 
 function animate(){
   requestAnimationFrame(animate);
+  renderGyroLine();
   try{  const dt = Math.min(0.05, clock.getDelta());
   elapsedTimeSec += dt;
   waterTimeUniform.value += dt;
