@@ -5783,44 +5783,35 @@ function syncBankSortButton(){
 }
 
 function getSortedBanks(){
+  const ownBanks = banks.filter(b => b.owner === myPeerId);
   if (bankSortMode === 'tokens_desc'){
-    return [...banks].sort((a, b) => Number(b.tokens || 0) - Number(a.tokens || 0));
+    return ownBanks.sort((a, b) => Number(b.tokens || 0) - Number(a.tokens || 0));
   }
   if (bankSortMode === 'tokens_asc'){
-    return [...banks].sort((a, b) => Number(a.tokens || 0) - Number(b.tokens || 0));
+    return ownBanks.sort((a, b) => Number(a.tokens || 0) - Number(b.tokens || 0));
   }
-  return [...banks];
+  return ownBanks;
 }
 
-if (sortBanksBtn){
-  sortBanksBtn.addEventListener('click', () => {
-    if (bankSortMode === 'order') bankSortMode = 'tokens_desc';
-    else if (bankSortMode === 'tokens_desc') bankSortMode = 'tokens_asc';
-    else bankSortMode = 'order';
-    syncBankSortButton();
-    renderBanksTable();
-  });
-}
 
 
 function renderBanksTable(){
   banksListEl.innerHTML = '';
-  if (!banks.length){
+  const ownBankIds = new Set(banks.filter(b => b.owner === myPeerId).map(b => b.id));
+  for (const id of Array.from(selectedBankIds)){
+    if (!ownBankIds.has(id)) selectedBankIds.delete(id);
+  }
+
+  syncBankSortButton();
+
+  const visibleBanks = getSortedBanks();
+  if (!visibleBanks.length){
     banksListEl.innerHTML = '<div style="padding:10px;color:#64748b;font-size:12px">No banks yet</div>';
     selectedBankIds.clear();
     syncBanksButtonsState();
     return;
   }
 
-  // Убираем из выбора ID, которых больше нет
-  const existingIds = new Set(banks.map(b => b.id));
-  for (const id of Array.from(selectedBankIds)){
-    if (!existingIds.has(id)) selectedBankIds.delete(id);
-  }
-
-  syncBankSortButton();
-
-  const visibleBanks = getSortedBanks();
   
   visibleBanks.forEach((bank) => {
     const isMine = bank.owner === myPeerId;
@@ -5864,11 +5855,7 @@ function renderBanksTable(){
       });
     }
 
-    const ownerSpan = document.createElement('span');
-    ownerSpan.style.color = isMine ? '#4ade80' : '#94a3b8';
-    ownerSpan.textContent = bank.owner;
-
-const modeSpan = document.createElement('span');
+    const modeSpan = document.createElement('span');
     modeSpan.style.color = '#94a3b8';
     modeSpan.textContent = bank.mode;
 
@@ -5879,7 +5866,8 @@ const modeSpan = document.createElement('span');
     const tokensSpan = document.createElement('span');
     tokensSpan.className = 'hist-amount in';
     tokensSpan.textContent = bank.tokens + '';
-const createdAtSpan = document.createElement('span');
+
+    const createdAtSpan = document.createElement('span');
     createdAtSpan.style.color = '#94a3b8';
     createdAtSpan.style.fontSize = '11px';
     if (bank.ts){
@@ -5897,9 +5885,9 @@ const createdAtSpan = document.createElement('span');
     } else {
       createdAtSpan.textContent = '';
     }
+
     if (cb) row.appendChild(cb);
     row.appendChild(nameSpan);
-    row.appendChild(ownerSpan);
     row.appendChild(modeSpan);
     if (hasAlarm || hasShield){
       const statusSpan = document.createElement('span');
@@ -5908,15 +5896,25 @@ const createdAtSpan = document.createElement('span');
       statusSpan.textContent = [hasShield ? 'SHIELD' : '', hasAlarm ? 'ALARM' : ''].filter(Boolean).join('+');
       row.appendChild(statusSpan);
     }
-row.appendChild(tokensSpan);
+    row.appendChild(tokensSpan);
     if (createdAtSpan.textContent){
       row.appendChild(createdAtSpan);
     }
     banksListEl.appendChild(row);
-
   });
+
   syncBanksButtonsState();
 }
+if (sortBanksBtn){
+  sortBanksBtn.addEventListener('click', () => {
+    if (bankSortMode === 'order') bankSortMode = 'tokens_desc';
+    else if (bankSortMode === 'tokens_desc') bankSortMode = 'tokens_asc';
+    else bankSortMode = 'order';
+    renderBanksTable();
+  });
+}
+
+
 
 selectAllBanksBtn.addEventListener('click', () => {
   const ownBanks = banks.filter(b => b.owner === myPeerId);
