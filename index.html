@@ -548,19 +548,6 @@ canvas#statsChart:active{cursor:grabbing}
   color:#38bdf8;
   font-weight:700;
 }
-#gyro-line {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  z-index: 32;
-  width: 50%;
-  height: 0.5px;
-  background: #fbbf24;
-  opacity: 0.5;
-  pointer-events: none;
-  transform: translate3d(-50%, -50%, 0) translateY(0px) rotate(0deg);
-  transform-origin: center center;
-}
 </style>
 </head>
 <body>
@@ -576,7 +563,6 @@ canvas#statsChart:active{cursor:grabbing}
     <button id="helpBtn" class="top-btn">Help</button>
 </div>
 
-<div id="gyro-line" aria-hidden="true"></div>
 <div class="top-right-hud">
   <input id="peerIdInput" type="text" maxlength="12" spellcheck="false" autocomplete="off" placeholder="Peer-XXXX">
 </div>
