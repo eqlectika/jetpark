@@ -6552,11 +6552,11 @@ function checkSurfaceTouch(pos){
 
   return false;
 }
-function applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, gravityVec, dt){
+function applyPaperPlaneAerodynamics(hasUpwardThrust, isReverseThrust, inWater, inCoreCrystal, gravityVec, dt){
   const gravLen = gravityVec.length();
   const speed = velocity.length();
 
-  const canGlide = !hasUpwardThrust && !inCoreCrystal && gravLen >= 1e-7 && speed > GLIDE_MIN_SPEED * 0.5;
+  const canGlide = !hasUpwardThrust && !isReverseThrust && !inCoreCrystal && gravLen >= 1e-7 && speed > GLIDE_MIN_SPEED * 0.5;
   const targetBlend = canGlide ? 1 : 0;
 
   // Плавный вход в планирование (около 0.7 с) и более быстрый выход при подаче тяги
@@ -6774,7 +6774,7 @@ applyPendulumSelfLeveling(hasControlInput, _gravityVec);
 let glidingNow = false;
 if (!landed){
   velocity.add(_gravityVec);
-  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, inWater, inCoreCrystal, _gravityVec, dt);
+  glidingNow = applyPaperPlaneAerodynamics(hasUpwardThrust, signedThrust < 0, inWater, inCoreCrystal, _gravityVec, dt);
   velocity.multiplyScalar(inCoreCrystal ? 0.975 : (inWater ? WATER_DAMPING_MOVE : DAMPING_MOVE));
   player.position.add(velocity);
 
