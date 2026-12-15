@@ -2387,9 +2387,16 @@ function updateChristmasTreeDrop(nowMs){
   if (!christmasTreeGroup) return;
   if (nowMs - lastXmasDropMs < XMAS_DROP_INTERVAL_MS) return;
 
+  const r = player.position.length();
+  if (r <= PLANET_RADIUS) return; // только снаружи
+
   getChristmasTreeWorldPos(_xmasTreePos);
   const distSq = player.position.distanceToSquared(_xmasTreePos);
   if (distSq > XMAS_DROP_RADIUS * XMAS_DROP_RADIUS) return;
+
+  // Дополнительно: игрок должен быть в верхней полусфере (над полюсом),
+  // чтобы не получать подарки с противоположной стороны планеты
+  if (player.position.y <= 0) return;
 
   lastXmasDropMs = nowMs;
   queueXmasDrop(XMAS_DROP_AMOUNT);
