@@ -993,11 +993,14 @@ function addBurnedTokensToLeaderboard(playerName, addedAmount, explicitTotal = n
     nextTotal = Math.max(nextTotal, Number(Number(explicitTotal).toFixed(2)));
   }
 
-  if (nextTotal > 0){
+    if (nextTotal > 0){
     burnedLeaderboard[cleanName] = nextTotal;
     saveBurnedLeaderboard();
     if (typeof renderTopMvpList === 'function'){
       renderTopMvpList();
+    }
+    if (typeof rebuildBurnStars === 'function'){
+      rebuildBurnStars();
     }
   }
 }
@@ -2548,9 +2551,33 @@ function updateRouteRingsFade(nowMs){
 
 const backgroundPlanets = [];
 [
-  { radius: 500, color: 0xe27b58, x: 3500, y: 7800, z: -2000, rotSpeed: 0.002 },
-  { radius: 800, color: 0x47637c, x: -4500, y: -2000, z: -3000, rotSpeed: 0.001 },
-  { radius: 300, color: 0x8d5b9c, x: -4000, y: -4000, z: -4000, rotSpeed: 0.003 }
+  {
+    radius: 500, color: 0xe27b58,
+    x: 3500, y: 7800, z: -2000,
+    orbitCenter: new THREE.Vector3(4200, 8200, -2400),
+    orbitRadiusX: 1600, orbitRadiusZ: 1200,
+    orbitSpeed: 0.015, orbitPhase: 0.2,
+    tiltAxis: new THREE.Vector3(0.4, 0.8, 0.2).normalize(), tiltAngle: 0.35,
+    rotSpeed: 0.002
+  },
+  {
+    radius: 800, color: 0x47637c,
+    x: -4500, y: -2000, z: -3000,
+    orbitCenter: new THREE.Vector3(-5200, -1800, -3400),
+    orbitRadiusX: 2100, orbitRadiusZ: 1500,
+    orbitSpeed: -0.012, orbitPhase: 2.1,
+    tiltAxis: new THREE.Vector3(-0.5, 0.7, 0.3).normalize(), tiltAngle: -0.28,
+    rotSpeed: 0.001
+  },
+  {
+    radius: 300, color: 0x8d5b9c,
+    x: -4000, y: -4000, z: -4000,
+    orbitCenter: new THREE.Vector3(-3600, -4500, -4400),
+    orbitRadiusX: 1200, orbitRadiusZ: 950,
+    orbitSpeed: 0.02, orbitPhase: 4.0,
+    tiltAxis: new THREE.Vector3(0.2, 0.5, 0.8).normalize(), tiltAngle: 0.45,
+    rotSpeed: 0.003
+  }
 ].forEach(data => {
   const m = new THREE.Mesh(
     new THREE.SphereGeometry(data.radius, 32, 32),
@@ -2558,9 +2585,206 @@ const backgroundPlanets = [];
   );
   m.position.set(data.x, data.y, data.z);
   scene.add(m);
-  backgroundPlanets.push({ mesh: m, rotSpeed: data.rotSpeed });
+  backgroundPlanets.push({
+    mesh: m,
+    orbitCenter: data.orbitCenter,
+    orbitRadiusX: data.orbitRadiusX,
+    orbitRadiusZ: data.orbitRadiusZ,
+    orbitSpeed: data.orbitSpeed,
+    orbitPhase: data.orbitPhase,
+    tiltAxis: data.tiltAxis,
+    tiltAngle: data.tiltAngle,
+    rotSpeed: data.rotSpeed
+  });
 });
+/* =========================================================
+   BURN STARS ON MOON SHELLS
+   ========================================================= */
+const BURN_STAR_COLOR = 0xffffff;
+const BURN_STAR_RAY_LENGTH = 26;
+const BURN_STAR_RAY_COUNT = 8;
 
+const burnStarGroups = new Map();
+const burnStarEntries = new Map();
+
+function hashStringToUnit(str){
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++){
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 100000) / 100000;
+}
+
+function getStarDirectionForPlayer(name){
+  const a = hashStringToUnit(name + '_a') * Math.PI * 2;
+  const b = hashStringToUnit(name + '_b');
+  const lat = Math.acos(2 * b - 1) - Math.PI / 2;
+  return new THREE.Vector3(
+    Math.cos(lat) * Math.cos(a),
+    Math.sin(lat),
+    Math.cos(lat) * Math.sin(a)
+  ).normalize();
+}
+
+function pickPlanetIndexForPlayer(name){
+  if (!backgroundPlanets.length) return -1;
+  return Math.floor(hashStringToUnit(name + '_planet') * backgroundPlanets.length) % backgroundPlanets.length;
+}
+
+function ensureBurnStarGroup(planetIndex){
+  if (burnStarGroups.has(planetIndex)) return burnStarGroups.get(planetIndex);
+  const group = new THREE.Group();
+  group.name = 'BurnStars_' + planetIndex;
+  scene.add(group);
+  burnStarGroups.set(planetIndex, group);
+  return group;
+}
+
+function createBurnStarMesh(){
+  const positions = [];
+  const baseDirs = [];
+  const baseLengths = [];
+
+  function pushPlaneRays(plane){
+    for (let i = 0; i < BURN_STAR_RAY_COUNT; i++){
+      const angle = (i / BURN_STAR_RAY_COUNT) * Math.PI * 2;
+      const isMainRay = i % 2 === 0;
+      const len = isMainRay ? BURN_STAR_RAY_LENGTH : BURN_STAR_RAY_LENGTH * 0.58;
+      const a = Math.cos(angle);
+      const b = Math.sin(angle);
+
+      let dx = 0, dy = 0, dz = 0;
+      if (plane === 'xy'){
+        dx = a; dy = b; dz = 0;
+      } else if (plane === 'xz'){
+        dx = a; dy = 0; dz = b;
+      } else {
+        dx = 0; dy = a; dz = b;
+      }
+
+      positions.push(0, 0, 0, dx * len, dy * len, dz * len);
+      baseDirs.push(dx, dy, dz);
+      baseLengths.push(len);
+    }
+  }
+
+  pushPlaneRays('xy');
+  pushPlaneRays('xz');
+  pushPlaneRays('yz');
+
+  const raysGeo = new THREE.BufferGeometry();
+  const posAttr = new THREE.Float32BufferAttribute(positions, 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  raysGeo.setAttribute('position', posAttr);
+
+  const raysMat = new THREE.LineBasicMaterial({
+    color: BURN_STAR_COLOR,
+    transparent: true,
+    opacity: 0.95
+  });
+
+  const raysLines = new THREE.LineSegments(raysGeo, raysMat);
+
+  const holder = new THREE.Group();
+  holder.add(raysLines);
+  holder.userData.raysLines = raysLines;
+  holder.userData.raysMat = raysMat;
+  holder.userData.baseDirs = baseDirs;
+  holder.userData.baseLengths = baseLengths;
+  return holder;
+}
+
+function rebuildBurnStars(){
+  for (const [name, entry] of burnStarEntries){
+    if (entry.mesh.parent) entry.mesh.parent.remove(entry.mesh);
+    entry.mesh.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material){
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(m => m.dispose());
+      }
+    });
+  }
+  burnStarEntries.clear();
+
+  const sorted = getSortedBurnedLeaderboard();
+  const maxBurned = sorted.length ? sorted[0].burned : 1;
+
+  sorted.forEach((item) => {
+    const planetIndex = pickPlanetIndexForPlayer(item.name);
+    if (planetIndex < 0) return;
+    const planet = backgroundPlanets[planetIndex];
+    if (!planet) return;
+
+    const group = ensureBurnStarGroup(planetIndex);
+    const star = createBurnStarMesh();
+
+    const dir = getStarDirectionForPlayer(item.name);
+  const surfaceR = planet.mesh.geometry.parameters.radius;
+  const localPos = dir.clone().multiplyScalar(surfaceR);
+
+  planet.mesh.add(star);
+  star.position.copy(localPos);
+  star.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+
+    const ratio = Math.max(0.25, Math.min(1.0, item.burned / maxBurned));
+    const scale = 0.6 + ratio * 0.9;
+    star.scale.setScalar(scale);
+
+    burnStarEntries.set(item.name, {
+      mesh: star,
+      planetIndex,
+      phase: hashStringToUnit(item.name + '_phase') * Math.PI * 2,
+      baseScale: scale
+    });
+  });
+}
+
+function updateBurnStars(elapsedSec){
+  for (const entry of burnStarEntries.values()){
+    const raysLines = entry.mesh.userData.raysLines;
+    const raysMat = entry.mesh.userData.raysMat;
+    const baseDirs = entry.mesh.userData.baseDirs;
+    const baseLengths = entry.mesh.userData.baseLengths;
+
+    if (raysMat){
+      raysMat.color.setHex(BURN_STAR_COLOR);
+      raysMat.opacity = 0.95;
+    }
+
+    if (raysLines && baseDirs && baseLengths){
+      const posAttr = raysLines.geometry.getAttribute('position');
+      const rayCount = baseLengths.length;
+      const waveSpeed = 2.0;
+      const stepPhase = (Math.PI * 2) / Math.max(1, BURN_STAR_RAY_COUNT);
+
+      for (let idx = 0; idx < rayCount; idx++){
+        const localIdx = idx % BURN_STAR_RAY_COUNT;
+        const planeShift = Math.floor(idx / BURN_STAR_RAY_COUNT) * 0.6;
+        const phase = elapsedSec * waveSpeed + entry.phase + localIdx * stepPhase + planeShift;
+
+        // Бегущий пик по очереди каждого луча (от 0.35 до 1.25 длины луча)
+        const pulse01 = Math.pow(0.5 + 0.5 * Math.sin(phase), 2.0);
+        const scaleFactor = 0.35 + 0.9 * pulse01;
+        const len = baseLengths[idx] * scaleFactor;
+
+        const dx = baseDirs[idx * 3];
+        const dy = baseDirs[idx * 3 + 1];
+        const dz = baseDirs[idx * 3 + 2];
+
+        const endVertexIdx = idx * 2 + 1;
+        posAttr.setXYZ(endVertexIdx, dx * len, dy * len, dz * len);
+      }
+
+      posAttr.needsUpdate = true;
+    }
+
+    entry.mesh.scale.setScalar(entry.baseScale);
+  }
+}
+
+rebuildBurnStars();
 /* =========================================================
    MQTT MULTIPLAYER
    ========================================================= */
@@ -3828,13 +4052,6 @@ function applyBankShape(group, bank){
     const h = 1;
     body.geometry.dispose();
     body.geometry = new THREE.CylinderGeometry(r, r, h, 24, 1, false);
-    edges.geometry.dispose();
-    edges.geometry = new THREE.EdgesGeometry(body.geometry);
-    } else if (bank.mode === 'cone'){
-    const r = Math.max(0.5, scaleBase * 0.8);
-    const h = Math.max(0.8, scaleBase * 1.35);
-    body.geometry.dispose();
-    body.geometry = new THREE.ConeGeometry(r, h, 18, 1, false);
     edges.geometry.dispose();
     edges.geometry = new THREE.EdgesGeometry(body.geometry);
     const oldScale = body.getObjectByName('coneDegreeScale');
@@ -6711,6 +6928,8 @@ function animate(){
   updateDriftingExteriorLights(elapsedTimeSec);
 
   const nowMs = Date.now();
+  updateBurnStars(nowMs * 0.001);
+  updateBurnStars(nowMs * 0.001);
   const inWater = isInWaterLayer(player.position);
   let hasControlInput = false;
 
@@ -6920,10 +7139,19 @@ for (let i = 0; i < routeRings.length; i++){
     updateBankLabelsScreenPosition();
 
     for (let i = 0; i < backgroundPlanets.length; i++){
-      const planet = backgroundPlanets[i];
-      planet.mesh.rotation.y += planet.rotSpeed;
-      planet.mesh.rotation.x += planet.rotSpeed * 0.2;
-    }
+    const planet = backgroundPlanets[i];
+    const angle = planet.orbitPhase + elapsedTimeSec * planet.orbitSpeed;
+    _tmpVec1.set(
+      Math.cos(angle) * planet.orbitRadiusX,
+      0,
+      Math.sin(angle) * planet.orbitRadiusZ
+    );
+    _tmpVec1.applyAxisAngle(planet.tiltAxis, planet.tiltAngle);
+    planet.mesh.position.copy(planet.orbitCenter).add(_tmpVec1);
+
+    planet.mesh.rotation.y += planet.rotSpeed;
+    planet.mesh.rotation.x += planet.rotSpeed * 0.2;
+  }
 
 }catch(err){
     console.error('Animate error:', err);
