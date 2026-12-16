@@ -5199,7 +5199,7 @@ function updateRiverFlows(nowMs, dt){
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
 const CORE_CRYSTAL_BASE_RADIUS = 55; 
-const CORE_CRYSTAL_MAX_SCALE = 1.44;
+const CORE_CRYSTAL_MAX_SCALE = 2.2;
 const CORE_POOL_SYNC_MS = 350;
 const CORE_POOL_SYNC_DELAY_MS = 3000;
 
@@ -5214,9 +5214,11 @@ const coreCrystalUniforms = {
 
 const coreCrystalGeo = new THREE.SphereGeometry(CORE_CRYSTAL_BASE_RADIUS, 40, 32);
 const coreCrystalMat = new THREE.ShaderMaterial({
+  wireframe: true,
   transparent: true,
   depthWrite: false,
   side: THREE.DoubleSide,
+
   uniforms: coreCrystalUniforms,
   vertexShader: `
     varying vec3 vWorldPos;
@@ -5254,8 +5256,8 @@ const coreCrystalMat = new THREE.ShaderMaterial({
       vec3 basePearl = mix(vec3(0.75, 0.90, 1.0), pearlIridescence, 0.7);
       vec3 finalCol = (basePearl * shimmer + vec3(glint) + vec3(0.15, 0.45, 0.75) * fresnel);
 
-      float alpha = clamp(0.42 + fresnel * 0.48 + glint * 0.25, 0.38, 0.92);
-      gl_FragColor = vec4(finalCol, alpha);
+      float alpha = clamp(0.08 + fresnel * 0.14 + glint * 0.06, 0.06, 0.24);
+      gl_FragColor = vec4(finalCol * 0.7, alpha);
 
     }
   `
@@ -5269,10 +5271,12 @@ const auroraBeamGeo = new THREE.CylinderGeometry(36, 18, 1, 20, 16, true);
 auroraBeamGeo.translate(0, 0.5, 0);
 
 const auroraBeamMat = new THREE.ShaderMaterial({
+  wireframe: true,
   transparent: true,
   depthWrite: false,
   blending: THREE.AdditiveBlending,
   side: THREE.DoubleSide,
+
   uniforms: {
     uTime: { value: 0 },
     uColor: { value: new THREE.Color(0x7dd3fc) },
@@ -5315,9 +5319,10 @@ const auroraBeamMat = new THREE.ShaderMaterial({
       float edgeSoft = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.65);
 
       vec3 col = mix(uColor, vec3(0.92, 0.98, 1.0), 0.45 * ribbons);
-      float alpha = (0.35 + 0.65 * ribbons) * (0.25 + 0.75 * lengthFade) * clamp(uStrength * 0.21, 0.13, 0.21);
-      if (alpha < 0.01) discard;
-      gl_FragColor = vec4(col, alpha);
+      float alpha = (0.25 + 0.75 * ribbons) * (0.15 + 0.85 * lengthFade) * clamp(uStrength * 0.12, 0.04, 0.12);
+      if (alpha < 0.005) discard;
+      gl_FragColor = vec4(col * 0.75, alpha);
+
     }
   `
 });
@@ -6846,14 +6851,9 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 
 function applyWireframeMode(){
   const excludedMaterials = new Set([
-    coreCrystalMat,
-    auroraBeamMat,
     riverFlowMat
   ]);
 
-  for (const slot of auroraBeamSlots){
-    excludedMaterials.add(slot.mat);
-  }
 
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
