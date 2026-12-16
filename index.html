@@ -3128,8 +3128,9 @@ function publishAloneProgressSync(force = false){
 
 
 function flushMqttOutbox(){
-  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  if (!mqttClient || !mqttClient.connected) return;
   if (!mqttOutbox.length) return;
+
 
   const now = Date.now();
   mqttOutbox = mqttOutbox.filter(item => item && (now - (item.queuedAt || now)) < OUTBOX_MAX_AGE_MS);
@@ -3183,6 +3184,12 @@ function updatePresenceUI(){
   }
 
   if (hasElse && !hadElsePreviously){
+      if (hasElse && !hadElsePreviously){
+    publishAloneProgressSync(true);
+  } else if (hasElse){
+    flushMqttOutbox();
+  }
+
     publishAloneProgressSync(true);
   }
 
@@ -3292,9 +3299,12 @@ function connectMqttBroker(){
 
     mqttClient.on('connect', () => {
       mqttClient.subscribe(TOPIC, { qos: 0 });
+      publishCurrentState(true);
+      publishMqtt({ type: 'SYNC_REQUEST' });
       updatePresenceUI();
-          publishAloneProgressSync(true);
+      publishAloneProgressSync(true);
     });
+
 
     mqttClient.on('offline', () => {
       hadElsePreviously = false;
@@ -3336,9 +3346,11 @@ function connectMqttBroker(){
         entry.lastSeen = now;
         touchKnownPeer(peerKey, peerLabel, now);
         updatePresenceUI();
-        if (wasKnown){
+        if (!wasKnown){
+          publishCurrentState(true);
           publishAloneProgressSync(true);
         }
+
 
 
 
