@@ -1769,9 +1769,10 @@ function createRefractiveWaterMaterial(baseOpacity, timeUniform){
         float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.4);
 
         vec3 refractDir = refract(-viewDir, n, 0.75);
-        float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 1.4);
-        float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 1.1);
-        float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.9);
+        float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 0.45);⁠
+⁠        float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 0.36);⁠
+⁠        float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.3);⁠  
+
         float shimmer = clamp((waveA * 0.45 + waveB * 0.35 + waveC * 0.2) * 0.5 + 0.5, 0.0, 1.0);
         float caustic = pow(shimmer, 3.2);
 
@@ -2556,9 +2557,9 @@ const backgroundPlanets = [];
     x: 3500, y: 7800, z: -2000,
     orbitCenter: new THREE.Vector3(4200, 8200, -2400),
     orbitRadiusX: 1600, orbitRadiusZ: 1200,
-    orbitSpeed: 0.015, orbitPhase: 0.2,
+    orbitSpeed: 0.0015, orbitPhase: 0.2,
     tiltAxis: new THREE.Vector3(0.4, 0.8, 0.2).normalize(), tiltAngle: 0.35,
-    rotSpeed: 0.002
+    rotSpeed: 0.0005
   },
   {
     radius: 800, color: 0x47637c,
