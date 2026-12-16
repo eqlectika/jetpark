@@ -3036,12 +3036,26 @@ function mergeRemoteBanks(remoteList, senderName = null){
         tokens: effectiveTokens,
         ts: Math.max(curTs, incomingTs)
       });
-      if (mergedBank.tokens !== cur.tokens || mergedBank.mode !== cur.mode || mergedBank.owner !== cur.owner || mergedBank.name !== cur.name){
+      if (
+        mergedBank.tokens !== cur.tokens ||
+        mergedBank.mode !== cur.mode ||
+        mergedBank.owner !== cur.owner ||
+        mergedBank.name !== cur.name ||
+        mergedBank.shieldUntil !== cur.shieldUntil ||
+        mergedBank.alarmUntil !== cur.alarmUntil
+      ){
+        const oldMesh = bankMeshes.get(mergedBank.id);
+        if (oldMesh){
+          disposeBankMesh(oldMesh);
+          banksGroup.remove(oldMesh);
+          bankMeshes.delete(mergedBank.id);
+        }
         banks[existingIdx] = mergedBank;
         refreshBankMesh(mergedBank);
         getOrCreateBankLabelEl(mergedBank);
         changed = true;
       }
+
     }
   }
   if (changed){
@@ -3334,11 +3348,11 @@ function connectMqttBroker(){
       const msgAge = Math.abs(now - Number(data.ts || now));
 
       if (data.type === 'STATE' && Array.isArray(data.pos) && data.pos.length === 3){
-        if (msgAge > LIVE_MSG_MAX_AGE_MS) return;
-        const peerKey = data.sid || data.sender || 'Peer';
-        const peerLabel = data.sender || 'Peer';
+        const peerLabel = String(data.sender || data.sid || 'Peer').trim() || 'Peer';
+        const peerKey = peerLabel;
         const wasKnown = remotePeers.has(peerKey);
         const entry = getOrCreateRemotePeer(peerKey, peerLabel);
+
         entry.mesh.position.set(data.pos[0], data.pos[1], data.pos[2]);
         if (Array.isArray(data.quat) && data.quat.length === 4){
           entry.mesh.quaternion.set(data.quat[0], data.quat[1], data.quat[2], data.quat[3]).normalize();
@@ -3559,16 +3573,17 @@ connectMqttBroker();
 
 let lastSyncRequestMs = 0;
 setInterval(() => {
-  publishCurrentState(false);
+  publishCurrentState(true);
   updatePresenceUI();
-  publishBanksSync(false);
+  publishBanksSync(true);
   flushMqttOutbox();
   const now = Date.now();
-  if (mqttClient && mqttClient.connected && remotePeers.size === 0 && (now - lastSyncRequestMs) > 9000){
+  if (mqttClient && mqttClient.connected && (now - lastSyncRequestMs) > 6000){
     lastSyncRequestMs = now;
     publishMqtt({ type: 'SYNC_REQUEST' });
   }
-}, 1500);
+}, 1000);
+
 
 function applyPeerIdInput(showSavedFlash = false){
   const v = peerIdInput.value.trim();
@@ -7027,7 +7042,6 @@ function animate(){
   updateDriftingExteriorLights(elapsedTimeSec);
 
   const nowMs = Date.now();
-  updateBurnStars(nowMs * 0.001);
   updateBurnStars(nowMs * 0.001);
   const inWater = isInWaterLayer(player.position);
   let hasControlInput = false;
