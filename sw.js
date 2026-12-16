@@ -1,4 +1,4 @@
-const CACHE_NAME = 'outside-in-jetpack-v10';
+const CACHE_NAME = 'outside-in-jetpack-v11';
 const CORE_ASSETS = [
   './',
   './manifest.json',
