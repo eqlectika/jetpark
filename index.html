@@ -1967,68 +1967,7 @@ solidTerrainMat.onBeforeCompile = (shader) => {
 const solidOuterMesh = new THREE.Mesh(solidOuterGeo, solidTerrainMat);
 const solidInnerMesh = new THREE.Mesh(solidInnerGeo, solidTerrainMat);
 planetShellGroup.add(solidOuterMesh, solidInnerMesh);
-function createStratosphereMaterial(baseColorHex, rimColorHex){
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uTime: waterTimeUniform,
-      uBaseColor: { value: new THREE.Color(baseColorHex) },
-      uRimColor: { value: new THREE.Color(rimColorHex) },
-      uFade: { value: 1.0 }
-    },
-    vertexShader: `
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-      void main(){
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-      uniform float uTime;
-      uniform vec3 uBaseColor;
-      uniform vec3 uRimColor;
-      uniform float uFade;
-      void main(){
-        if (uFade <= 0.005) discard;
-        vec3 n = normalize(vWorldNormal);
-        vec3 v = normalize(cameraPosition - vWorldPos);
-        float ndotv = abs(dot(n, v));
 
-        // Свечение сильнее по касательной к границе слоя и при приближении камеры к оболочке
-        float rim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.2);
-        float distToShell = abs(length(cameraPosition) - length(vWorldPos));
-        float proximity = 1.0 - smoothstep(40.0, 950.0, distToShell);
-
-        // Тонкие слоистые волны стратосферы
-        float bandA = 0.5 + 0.5 * sin(vWorldPos.y * 0.012 + uTime * 0.6);
-        float bandB = 0.5 + 0.5 * cos((vWorldPos.x - vWorldPos.z) * 0.009 - uTime * 0.45);
-        float mist = mix(0.65, 1.0, bandA * 0.6 + bandB * 0.4);
-
-        vec3 col = mix(uBaseColor, uRimColor, rim) * mist;
-        float alpha = clamp((rim * 0.22 + proximity * 0.14) * mist * uFade, 0.0, 0.34);
-        if (alpha < 0.004) discard;
-        gl_FragColor = vec4(col, alpha);
-      }
-    `
-  });
-}
-
-// Внешняя граница стратосферы (высота 9000 — начало падения к поверхности)
-const outerStratosphereMat = createStratosphereMaterial(0x1d4ed8, 0x38bdf8);
-const outerStratosphereMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(PLANET_RADIUS + 1200, 72, 54),
-  outerStratosphereMat
-);
-
-planetShellGroup.add(outerStratosphereMesh);
 function resolveSolidTerrainCollision(pos, vel, clearance = 0.45){
   const r = pos.length();
   if (r < 0.001) return false;
@@ -6898,13 +6837,7 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 function applyWireframeMode(){
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
-if (
-  obj === waterOuterMesh ||
-  obj === waterInnerMesh ||
-  obj === coreCrystalMesh ||
-  obj === outerStratosphereMesh ||
-  (obj.material && obj.material.uniforms && obj.material.uniforms.uStrength)
-) return;
+
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
       if (!m || !('wireframe' in m)) return;
