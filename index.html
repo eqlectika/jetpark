@@ -2925,6 +2925,40 @@ function publishBanksSync(force = false){
     banks: myBanks
   });
 }
+function publishBurnedLeaderboardSync(force = false){
+  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  const cleanBoard = normalizeBurnedLeaderboard(burnedLeaderboard);
+  if (!Object.keys(cleanBoard).length) return;
+  if (!force) return;
+  publishMqtt({
+    type: 'BURN_SYNC',
+    burnedLeaderboard: cleanBoard
+  });
+}
+
+function mergeRemoteBurnedLeaderboard(remoteBoard){
+  if (!remoteBoard || typeof remoteBoard !== 'object') return;
+  let changed = false;
+  for (const [playerName, val] of Object.entries(remoteBoard)){
+    const cleanName = String(playerName || '').trim();
+    const num = Number(val);
+    if (!cleanName || !Number.isFinite(num) || num <= 0) continue;
+    const prev = Number(burnedLeaderboard[cleanName] || 0);
+    if (num > prev){
+      burnedLeaderboard[cleanName] = Number(num.toFixed(2));
+      changed = true;
+    }
+  }
+  if (changed){
+    saveBurnedLeaderboard();
+    if (typeof renderTopMvpList === 'function'){
+      renderTopMvpList();
+    }
+    if (typeof rebuildBurnStars === 'function'){
+      rebuildBurnStars();
+    }
+  }
+}
 
 function mergeRemoteBanks(remoteList, senderName = null){
   if (!Array.isArray(remoteList)) return;
@@ -3234,12 +3268,16 @@ function connectMqttBroker(){
         if (!wasKnown){
           publishCurrentState(true);
           publishBanksSync(true);
+          publishBurnedLeaderboardSync(true);
           flushMqttOutbox();
         }
+
       } else if (data.type === 'SYNC_REQUEST'){
         publishCurrentState(true);
         publishBanksSync(true);
+        publishBurnedLeaderboardSync(true);
         flushMqttOutbox();
+
 } else if (data.type === 'BANK_HACK_DRAIN' && typeof data.bankId === 'string'){
         const targetBank = banks.find(b => b.id === data.bankId);
         const drainAmt = Math.max(0, Number(data.amount || 0));
@@ -3326,6 +3364,9 @@ function connectMqttBroker(){
         if (burnerName && ((Number.isFinite(burnedAmt) && burnedAmt > 0) || (totalBurned !== null && Number.isFinite(totalBurned) && totalBurned > 0))){
           addBurnedTokensToLeaderboard(burnerName, burnedAmt, totalBurned);
         }
+      } else if (data.type === 'BURN_SYNC' && data.burnedLeaderboard && typeof data.burnedLeaderboard === 'object'){
+        mergeRemoteBurnedLeaderboard(data.burnedLeaderboard);
+
       } else if (data.type === 'AUTHOR_SHARE' && data.to === myPeerId){
         const shareAmt = Number(data.amount || 0);
         if (shareAmt > 0){
