@@ -1769,9 +1769,9 @@ function createRefractiveWaterMaterial(baseOpacity, timeUniform){
         float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.4);
 
         vec3 refractDir = refract(-viewDir, n, 0.75);
-        float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 0.045);⁠
-⁠        float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 0.036);⁠
-⁠        float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.03);⁠  
+        float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 0.45);⁠
+⁠        float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 0.36);⁠
+⁠        float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.3);⁠  
 
         float shimmer = clamp((waveA * 0.45 + waveB * 0.35 + waveC * 0.2) * 0.5 + 0.5, 0.0, 1.0);
         float caustic = pow(shimmer, 3.2);
