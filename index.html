@@ -2918,13 +2918,14 @@ function publishBanksSync(force = false){
   const now = Date.now();
   if (!force && (now - lastBankSyncMs) < 12000) return;
   const myBanks = getPublicBanksSnapshot();
-  if (!myBanks.length) return;
   lastBankSyncMs = now;
   publishMqtt({
     type: 'BANK_SYNC',
-    banks: myBanks
+    banks: myBanks,
+    bankArchCounters: Object.assign({}, bankArchCounters)
   });
 }
+
 function publishBurnedLeaderboardSync(force = false){
   if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
   const cleanBoard = normalizeBurnedLeaderboard(burnedLeaderboard);
@@ -3051,6 +3052,80 @@ function mergeRemoteBanks(remoteList, senderName = null){
     }
   }
 }
+function publishMintedRingsSync(){
+  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  const entries = Array.from(mintedRingIds.entries());
+  if (!entries.length) return;
+  publishMqtt({
+    type: 'MINTED_RINGS_SYNC',
+    mintedRings: entries
+  });
+}
+
+function mergeRemoteMintedRings(remoteEntries){
+  if (!Array.isArray(remoteEntries) || !remoteEntries.length) return;
+  let changed = false;
+  for (const entry of remoteEntries){
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const idx = Number(entry[0]);
+    const ts = Number(entry[1]);
+    if (!Number.isInteger(idx) || idx < 0 || !Number.isFinite(ts)) continue;
+    const prevTs = mintedRingIds.get(idx);
+    if (prevTs === undefined || ts > prevTs){
+      mintedRingIds.set(idx, ts);
+      const ring = routeRings[idx];
+      if (ring){
+        ring.cooldownUntil = ts + RING_MINT_RESPAWN_MS;
+        ring.needsFadeUpdate = true;
+        ring.mat.opacity = RING_FADED_OPACITY;
+      }
+      changed = true;
+    }
+  }
+  if (changed){
+    saveMintedRings();
+  }
+}
+
+function publishBeamPrismsSync(){
+  if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
+  if (typeof beamPrisms === 'undefined' || !Array.isArray(beamPrisms)) return;
+  const now = Date.now();
+  const activeBoosts = beamPrisms
+    .filter(pr => pr && Number(pr.boostUntil || 0) > now)
+    .map(pr => ({ slotIndex: pr.slotIndex, boostUntil: Number(pr.boostUntil) }));
+  if (!activeBoosts.length) return;
+  publishMqtt({
+    type: 'PRISM_BOOSTS_SYNC',
+    boosts: activeBoosts
+  });
+}
+
+function mergeRemoteBeamPrisms(remoteBoosts){
+  if (!Array.isArray(remoteBoosts) || !remoteBoosts.length) return;
+  if (typeof beamPrisms === 'undefined' || !Array.isArray(beamPrisms)) return;
+  const now = Date.now();
+  const maxAllowedUntil = now + PRISM_BOOST_DURATION_MS + 2000;
+  for (const item of remoteBoosts){
+    if (!item || typeof item !== 'object') continue;
+    const slotIdx = Number(item.slotIndex);
+    const remoteUntil = Number(item.boostUntil || 0);
+    if (!Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx >= beamPrisms.length) continue;
+    if (!Number.isFinite(remoteUntil) || remoteUntil <= now) continue;
+    const pr = beamPrisms[slotIdx];
+    pr.boostUntil = Math.max(pr.boostUntil, Math.min(remoteUntil, maxAllowedUntil));
+  }
+}
+
+function publishAloneProgressSync(force = false){
+  publishCurrentState(force);
+  publishBanksSync(force);
+  publishBurnedLeaderboardSync(force);
+  publishMintedRingsSync();
+  publishBeamPrismsSync();
+  flushMqttOutbox();
+}
+
 
 function flushMqttOutbox(){
   if (!mqttClient || !mqttClient.connected || remotePeers.size === 0) return;
@@ -3108,10 +3183,9 @@ function updatePresenceUI(){
   }
 
   if (hasElse && !hadElsePreviously){
-    publishCurrentState(true);
-    publishBanksSync(true);
-    flushMqttOutbox();
+    publishAloneProgressSync(true);
   }
+
   hadElsePreviously = hasElse;
 }
 
@@ -3219,9 +3293,7 @@ function connectMqttBroker(){
     mqttClient.on('connect', () => {
       mqttClient.subscribe(TOPIC, { qos: 0 });
       updatePresenceUI();
-      publishCurrentState(true);
-      publishMqtt({ type: 'SYNC_REQUEST' });
-      flushMqttOutbox();
+          publishAloneProgressSync(true);
     });
 
     mqttClient.on('offline', () => {
@@ -3262,21 +3334,16 @@ function connectMqttBroker(){
           entry.mesh.quaternion.set(data.quat[0], data.quat[1], data.quat[2], data.quat[3]).normalize();
         }
         entry.lastSeen = now;
-                touchKnownPeer(peerKey, peerLabel, now);
-
+        touchKnownPeer(peerKey, peerLabel, now);
         updatePresenceUI();
-        if (!wasKnown){
-          publishCurrentState(true);
-          publishBanksSync(true);
-          publishBurnedLeaderboardSync(true);
-          flushMqttOutbox();
+        if (wasKnown){
+          publishAloneProgressSync(true);
         }
 
+
+
       } else if (data.type === 'SYNC_REQUEST'){
-        publishCurrentState(true);
-        publishBanksSync(true);
-        publishBurnedLeaderboardSync(true);
-        flushMqttOutbox();
+        publishAloneProgressSync(true);
 
 } else if (data.type === 'BANK_HACK_DRAIN' && typeof data.bankId === 'string'){
         const targetBank = banks.find(b => b.id === data.bankId);
@@ -3330,7 +3397,26 @@ function connectMqttBroker(){
           }
         }
       } else if (data.type === 'BANK_SYNC' && Array.isArray(data.banks)){
+        if (data.bankArchCounters && typeof data.bankArchCounters === 'object'){
+          for (const [archKey, cntVal] of Object.entries(data.bankArchCounters)){
+            const numCnt = Number(cntVal || 0);
+            if (Number.isFinite(numCnt) && numCnt > 0){
+              bankArchCounters[archKey] = Math.max(Number(bankArchCounters[archKey] || 0), numCnt);
+            }
+          }
+          saveBanks();
+        }
         mergeRemoteBanks(data.banks, data.sender);
+        rebuildAuthorLinksIfNeeded();
+        rebuildLakeRiversIfNeeded();
+      } else if (data.type === 'BURN_SYNC' && data.burnedLeaderboard && typeof data.burnedLeaderboard === 'object'){
+        mergeRemoteBurnedLeaderboard(data.burnedLeaderboard);
+      } else if (data.type === 'MINTED_RINGS_SYNC' && Array.isArray(data.mintedRings)){
+        mergeRemoteMintedRings(data.mintedRings);
+      } else if (data.type === 'PRISM_BOOSTS_SYNC' && Array.isArray(data.boosts)){
+        mergeRemoteBeamPrisms(data.boosts);
+
+
       } else if (data.type === 'TRANSFER' && data.to === myPeerId){
         recordTokenDelta(data.amount, `Transfer from ${data.sender}`, false);
 } else if (data.type === 'PEER_HACKED' && data.targetSid === clientId){
