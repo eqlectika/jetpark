@@ -1821,14 +1821,17 @@ const waterOuterRadius = PLANET_RADIUS + WATER_OUTER_OFFSET;
 const waterInnerRadius = Math.max(100, PLANET_RADIUS - WATER_INNER_OFFSET);
 
 const waterOuterMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(waterOuterRadius, 72, 54),
-  createRefractiveWaterMaterial(0.22, waterTimeUniform)
+  new THREE.SphereGeometry(waterOuterRadius, 16, 12),
+  new THREE.MeshBasicMaterial({ visible: false })
 );
 const waterInnerMesh = new THREE.Mesh(
-  new THREE.SphereGeometry(waterInnerRadius, 72, 54),
-  createRefractiveWaterMaterial(0.11, waterTimeUniform)
+  new THREE.SphereGeometry(waterInnerRadius, 16, 12),
+  new THREE.MeshBasicMaterial({ visible: false })
 );
+waterOuterMesh.visible = false;
+waterInnerMesh.visible = false;
 planetShellGroup.add(waterOuterMesh, waterInnerMesh);
+
 
 function sampleTerrainAtDir(dir){
   const nx = dir.x, ny = dir.y, nz = dir.z;
@@ -3903,6 +3906,8 @@ const topLocalY = (typeof body.userData.customTopY === 'number')
   group.userData.side = bank.side;
 
   banksGroup.add(group);
+    group.traverse(o => { o.frustumCulled = false; });
+
   return group;
 }
 function createConeDegreeScale(radius, yLocal = 0, colorHex = 0x38bdf8){
@@ -5016,6 +5021,7 @@ function rebuildAuthorLinksIfNeeded(){
       const endpointsMat = endpointMat.clone();
       endpointsMat.color.setHex(lineColor);
       authorLinksGroup.add(new THREE.Points(endpointsGeo, endpointsMat));
+      authorLinksGroup.traverse(o => { o.frustumCulled = false; });
 
     }
     endpointMat.dispose();
@@ -5245,12 +5251,12 @@ const coreCrystalMat = new THREE.ShaderMaterial({
       float shimmer = 0.72 + 0.28 * sin(uTime * 2.6 + ndotv * 9.0 + sparkleWave * 2.0);
       float glint = pow(max(0.0, sin(phase * 2.0 + sparkleWave * 3.0)), 8.0) * 0.45;
 
-      vec3 basePearl = mix(vec3(0.86, 0.90, 0.98), pearlIridescence, 0.65);
-      vec3 finalCol = (basePearl * shimmer + vec3(glint)) * (0.85 + 0.35 * fresnel);
+      vec3 basePearl = mix(vec3(0.75, 0.90, 1.0), pearlIridescence, 0.7);
+      vec3 finalCol = (basePearl * shimmer + vec3(glint) + vec3(0.15, 0.45, 0.75) * fresnel);
 
-      float alpha = clamp((0.18 + fresnel * 0.28 + glint * 0.25) * uExteriorFade, 0.0, 0.65);
-      if (alpha < 0.005) discard;
+      float alpha = clamp(0.42 + fresnel * 0.48 + glint * 0.25, 0.38, 0.92);
       gl_FragColor = vec4(finalCol, alpha);
+
     }
   `
 });
@@ -5308,9 +5314,9 @@ const auroraBeamMat = new THREE.ShaderMaterial({
       float lengthFade = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y));
       float edgeSoft = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.65);
 
-      vec3 col = mix(uColor, vec3(0.88, 0.96, 1.0), 0.35 * ribbons);
-      float alpha = ribbons * lengthFade * edgeSoft * clamp(uStrength * 0.08, 0.0, 0.08);
-      if (alpha < 0.004) discard;
+      vec3 col = mix(uColor, vec3(0.92, 0.98, 1.0), 0.45 * ribbons);
+      float alpha = (0.35 + 0.65 * ribbons) * (0.25 + 0.75 * lengthFade) * clamp(uStrength * 0.21, 0.13, 0.21);
+      if (alpha < 0.01) discard;
       gl_FragColor = vec4(col, alpha);
     }
   `
@@ -5325,6 +5331,8 @@ for (let i = 0; i < MAX_AURORA_BEAMS; i++){
   const mesh = new THREE.Mesh(auroraBeamGeo, mat);
   mesh.visible = false;
   scene.add(mesh);
+    mesh.frustumCulled = false;
+
   auroraBeamSlots.push({
     mesh,
     mat,
@@ -5554,7 +5562,7 @@ function updatePlayerBeamMint(nowMs){
 
 function updateCentralCrystal(nowMs, dt){
   coreCrystalUniforms.uTime.value += dt;
-  coreCrystalGroup.visible = camera.getWorldPosition(_tmpVec4).length() < PLANET_RADIUS + 5600;
+  coreCrystalGroup.visible = true;
 
 // 1. Сферический радиус кристалла пропорционален количеству построенных банков
   computeBanksGrowthVector(_coreTargetDir);
@@ -6837,13 +6845,28 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 }
 
 function applyWireframeMode(){
+  const excludedMaterials = new Set([
+    coreCrystalMat,
+    auroraBeamMat,
+    riverFlowMat
+  ]);
+
+  for (const slot of auroraBeamSlots){
+    excludedMaterials.add(slot.mat);
+  }
+
   scene.traverse(obj => {
     if (!obj.isMesh || !obj.material) return;
+    if (obj === waterOuterMesh || obj === waterInnerMesh) return;
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach(m => {
       if (!m || !('wireframe' in m)) return;
-      m.wireframe = true;
+      if (excludedMaterials.has(m)){
+        m.wireframe = false;
+      } else {
+        m.wireframe = true;
+      }
       m.needsUpdate = true;
     });
   });
@@ -6851,6 +6874,7 @@ function applyWireframeMode(){
     if (obj.isLineSegments) obj.visible = true;
   });
 }
+
 
 
 applyWireframeMode();
