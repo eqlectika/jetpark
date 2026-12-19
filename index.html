@@ -118,9 +118,10 @@ canvas{
 .build-menu-item.current{background:rgba(56,189,248,.28);color:#fff}
 
 .bottom-bar{
-  position:fixed;left:10px;right:10px;bottom:max(8px,env(safe-area-inset-bottom));z-index:40;
+  position:fixed;left:64px;right:68px;bottom:max(8px,env(safe-area-inset-bottom));z-index:40;
   display:flex;align-items:center;justify-content:flex-end;gap:8px;pointer-events:none;
 }
+
 .chat-dock{
   display:none;
   pointer-events:auto;align-items:center;gap:6px;
@@ -159,6 +160,19 @@ canvas{
   padding:4px 8px;font-size:12px;font-weight:700;color:#fbbf24;cursor:pointer;white-space:nowrap;
   transform:translate(-50%,-2px);
 }
+.bottom-corner-btn{
+  position:fixed;
+  bottom:max(8px,env(safe-area-inset-bottom));
+  z-index:42;
+  background:none;
+  border:none;
+  border-radius:0;
+  padding:0 0 4px 0;
+  transform:translateY(-2px);
+}
+
+.bottom-left-btn{left:10px}
+.bottom-right-btn{right:10px}
 
 #chatFeed{
   position:fixed;left:10px;bottom:76px;z-index:35;
@@ -408,6 +422,10 @@ canvas#statsChart:active{cursor:grabbing}
   color: #94a3b8;
   opacity: 0.65;
 }
+#toggleMintSpheresBtn.is-off{
+  color: #94a3b8;
+  opacity: 0.65;
+}
 
 .mvp-list{
   display:flex;
@@ -558,9 +576,8 @@ canvas#statsChart:active{cursor:grabbing}
 </div>
 
 <div class="top-left-hud">
-  <button id="topMvpBtn" class="top-btn" type="button">Top</button>
    <button id="toggleBankLabelsBtn" type="button">Sign</button>
-    <button id="helpBtn" class="top-btn">Help</button>
+    <button id="toggleMintSpheresBtn" class="top-btn" type="button">Mint</button>
 </div>
 
 <div class="top-right-hud">
@@ -623,6 +640,9 @@ canvas#statsChart:active{cursor:grabbing}
   <div id="chatFeed"></div>
   <div id="systemFeed"></div>
 <div class="bottom-bar">
+  <button id="topMvpBtn" class="top-btn bottom-corner-btn bottom-left-btn" type="button">Top</button>
+<button id="helpBtn" class="top-btn bottom-corner-btn bottom-right-btn" type="button">Help</button>
+
   <div class="chat-dock">
     <input id="chatInput" type="text" maxlength="180" placeholder="Message..." autocomplete="off">
     <button id="pttBtn" class="ptt-btn" type="button" title="Hold to talk">PTT</button>
@@ -3830,7 +3850,28 @@ function applyBankLabelsVisibility(){
     updateBankLabelsScreenPosition();
   }
 }
+let showMintSpheres = true;
 
+const toggleMintSpheresBtn = document.getElementById('toggleMintSpheresBtn');
+
+function applyMintSpheresVisibility(){
+  for (const ring of routeRings){
+    ring.mesh.visible = showMintSpheres;
+  }
+
+  if (toggleMintSpheresBtn){
+    toggleMintSpheresBtn.classList.toggle('is-off', !showMintSpheres);
+  }
+}
+
+if (toggleMintSpheresBtn){
+  toggleMintSpheresBtn.addEventListener('click', () => {
+    showMintSpheres = !showMintSpheres;
+    applyMintSpheresVisibility();
+  });
+
+  applyMintSpheresVisibility();
+}
 if (toggleBankLabelsBtn){
   toggleBankLabelsBtn.addEventListener('click', () => {
     showBankLabels = !showBankLabels;
