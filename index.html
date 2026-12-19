@@ -408,6 +408,27 @@ canvas#statsChart:active{cursor:grabbing}
   color: #94a3b8;
   opacity: 0.65;
 }
+#toggleMintVisBtn{
+  -webkit-appearance: none;
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#toggleMintVisBtn:hover{
+  color: #ffffff;
+}
+#toggleMintVisBtn.is-off{
+  background: none;
+  border: none;
+  color: #94a3b8;
+  opacity: 0.65;
+}
 
 .mvp-list{
   display:flex;
@@ -560,6 +581,7 @@ canvas#statsChart:active{cursor:grabbing}
 <div class="top-left-hud">
   <button id="topMvpBtn" class="top-btn" type="button">Top</button>
    <button id="toggleBankLabelsBtn" type="button">Sign</button>
+    <button id="toggleMintVisBtn" type="button">Mint</button>
     <button id="helpBtn" class="top-btn">Help</button>
 </div>
 
@@ -2489,6 +2511,9 @@ function updateRouteRingsFade(nowMs){
       }
     }
   }
+  for (const ring of routeRings){
+    if (ring && ring.mesh) ring.mesh.visible = showMintVisuals;
+  }
 }
 
 const backgroundPlanets = [];
@@ -3839,6 +3864,41 @@ if (toggleBankLabelsBtn){
   applyBankLabelsVisibility();
 }
 
+let showMintVisuals = true;
+const toggleMintVisBtn = document.getElementById('toggleMintVisBtn');
+
+function applyMintVisualsVisibility(){
+  if (toggleMintVisBtn){
+    toggleMintVisBtn.textContent = 'Mint';
+    toggleMintVisBtn.classList.toggle('is-off', !showMintVisuals);
+  }
+  for (let i = 0; i < routeRings.length; i++){
+    const ring = routeRings[i];
+    if (ring && ring.mesh) ring.mesh.visible = showMintVisuals;
+  }
+  if (!showMintVisuals){
+    if (typeof auroraBeamSlots !== 'undefined'){
+      for (let i = 0; i < auroraBeamSlots.length; i++){
+        const slot = auroraBeamSlots[i];
+        if (slot && slot.mesh) slot.mesh.visible = false;
+      }
+    }
+    if (typeof beamPrisms !== 'undefined'){
+      for (let i = 0; i < beamPrisms.length; i++){
+        const pr = beamPrisms[i];
+        if (pr && pr.mesh) pr.mesh.visible = false;
+      }
+    }
+  }
+}
+
+if (toggleMintVisBtn){
+  toggleMintVisBtn.addEventListener('click', () => {
+    showMintVisuals = !showMintVisuals;
+    applyMintVisualsVisibility();
+  });
+  applyMintVisualsVisibility();
+}
 
 function getOrCreateBankLabelEl(bank){
   let el = bankLabelElements.get(bank.id);
@@ -5635,10 +5695,11 @@ function updateBeamPrisms(nowMs, dt, startR){
 
     pr.active = beamActive && (slot.strength > 0.55 || isBoosted);
 
-    if (!pr.active){
+    if (!showMintVisuals || !pr.active){
       pr.mesh.visible = false;
       continue;
     }
+
 
     const distFromCenter = startR + slot.length * pr.ratio;
     pr.mesh.visible = true;
@@ -5790,7 +5851,7 @@ if (typeof innerStratosphereMesh !== 'undefined'){
     slot.length += (slot.targetLength - slot.length) * (1 - Math.exp(-2.5 * dt));
     slot.mat.uniforms.uStrength.value = slot.strength;
 
-    if (slot.strength > 0.02 && slot.length > 50){
+    if (showMintVisuals && slot.strength > 0.02 && slot.length > 50){
       slot.mesh.visible = coreCrystalGroup.visible;
       slot.mesh.position.set(0, 0, 0);
       slot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), slot.dir);
