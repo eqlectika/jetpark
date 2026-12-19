@@ -5243,115 +5243,20 @@ function rebuildAuthorLinksIfNeeded(){
 }
 rebuildAuthorLinksIfNeeded();
 
-
-/* =========================================================
-   RIVERS BETWEEN LAKES (SHIMMERING ARCS ON LAND ONLY)
-   ========================================================= */
-const WATER_FLOW_COLOR = new THREE.Color(0x1c9ef2);
+const RIVER_LINK_COLOR = 0x1c9ef2;
 const riverFlowsGroup = new THREE.Group();
 scene.add(riverFlowsGroup);
-
-const riverFlowMat = new THREE.ShaderMaterial({
-  transparent: true,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-  uniforms: {
-    uTime: { value: 0 },
-    uColor: { value: WATER_FLOW_COLOR },
-    uOpacity: { value: 0.85 }
-  },
-  vertexShader: `
-    attribute float aAlong;
-    varying float vAlong;
-    varying vec3 vNormalView;
-    varying vec3 vViewDir;
-    uniform float uTime;
-    void main(){
-      vAlong = aAlong;
-      vec3 pos = position;
-      float shimmerWave = sin(aAlong * 18.0 - uTime * 3.2) * 1.4;
-      pos += normal * shimmerWave;
-      vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-      vNormalView = normalize(normalMatrix * normal);
-      vViewDir = normalize(-mvPosition.xyz);
-      gl_Position = projectionMatrix * mvPosition;
-    }
-  `,
-  fragmentShader: `
-    varying float vAlong;
-    varying vec3 vNormalView;
-    varying vec3 vViewDir;
-    uniform float uTime;
-    uniform vec3 uColor;
-    uniform float uOpacity;
-    void main(){
-      float crystalPulse = 0.55 + 0.45 * sin(vAlong * 24.0 - uTime * 4.2 + sin(vAlong * 9.0 + uTime * 1.6));
-      float edgeGlow = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.55);
-      vec3 col = mix(uColor, vec3(0.72, 0.94, 1.0), 0.35 * crystalPulse);
-      float alpha = clamp(uOpacity * (0.45 + 0.55 * crystalPulse) * (0.45 + 0.55 * edgeGlow), 0.0, 0.9);
-      if (alpha < 0.01) discard;
-      gl_FragColor = vec4(col, alpha);
-    }
-  `
-});
-
 let lastLakesHash = '';
 
-function isPointOnLandForRiver(pt){
-  const r = pt.length();
-  if (r < 0.001) return false;
-  const dir = pt.clone().divideScalar(r);
-  const info = sampleTerrainAtDir(dir);
-  if (info.isPassThrough) return false;
-  if (isInWaterLayer(pt)) return false;
-  return true;
-}
-
-function buildRiverRibbonGeometry(arcPoints, halfWidth = 2.6){
-  const positions = [];
-  const alongs = [];
-  const indices = [];
-
-  for (let i = 0; i < arcPoints.length; i++){
-    const curr = arcPoints[i];
-    const prev = arcPoints[Math.max(0, i - 1)];
-    const next = arcPoints[Math.min(arcPoints.length - 1, i + 1)];
-    const tangent = next.clone().sub(prev);
-    if (tangent.lengthSq() < 1e-8) tangent.set(1, 0, 0);
-    tangent.normalize();
-
-    const up = curr.clone().normalize();
-    const side = new THREE.Vector3().crossVectors(tangent, up);
-    if (side.lengthSq() < 1e-8) side.set(0, 1, 0);
-    side.normalize().multiplyScalar(halfWidth);
-
-    const left = curr.clone().add(side);
-    const right = curr.clone().sub(side);
-
-    positions.push(left.x, left.y, left.z, right.x, right.y, right.z);
-    const tNorm = arcPoints.length > 1 ? i / (arcPoints.length - 1) : 0;
-    alongs.push(tNorm, tNorm);
-
-    if (i < arcPoints.length - 1){
-      const base = i * 2;
-      indices.push(base, base + 1, base + 2);
-      indices.push(base + 1, base + 3, base + 2);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('aAlong', new THREE.Float32BufferAttribute(alongs, 1));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 function rebuildLakeRiversIfNeeded(){
-  const lakes = banks.filter(b => b && (b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-')) || Number(b.color) === 0x1c9ef2) && Array.isArray(b.dir) && b.dir.length === 3);
+  const lakes = banks.filter(b =>
+    b &&
+    (b.isLake || (typeof b.name === 'string' && b.name.startsWith('Lake-')) || Number(b.color) === RIVER_LINK_COLOR) &&
+    Array.isArray(b.dir) &&
+    b.dir.length === 3
+  );
   const hash = lakes
-    .map(l => `${l.id}:${l.dir[0].toFixed(3)},${l.dir[1].toFixed(3)},${l.dir[2].toFixed(3)}`)
+    .map(l => `${l.id}:${l.side}:${l.dir[0].toFixed(3)},${l.dir[1].toFixed(3)},${l.dir[2].toFixed(3)}`)
     .join('|');
   if (hash === lastLakesHash) return;
   lastLakesHash = hash;
@@ -5359,51 +5264,90 @@ function rebuildLakeRiversIfNeeded(){
   while (riverFlowsGroup.children.length > 0){
     const child = riverFlowsGroup.children[0];
     if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
     riverFlowsGroup.remove(child);
   }
 
   if (lakes.length < 2) return;
 
-  const qStart = new THREE.Quaternion();
-  const qEnd = new THREE.Quaternion();
-  const qInterp = new THREE.Quaternion();
-  const yAxis = new THREE.Vector3(0, 1, 0);
+  const endpointMat = new THREE.PointsMaterial({
+    color: RIVER_LINK_COLOR,
+    size: 3,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.62
+  });
 
-  for (let i = 0; i < lakes.length - 1; i++){
-    const dirA = new THREE.Vector3(lakes[i].dir[0], lakes[i].dir[1], lakes[i].dir[2]).normalize();
-    const dirB = new THREE.Vector3(lakes[i + 1].dir[0], lakes[i + 1].dir[1], lakes[i + 1].dir[2]).normalize();
+  const visited = new Set([0]);
+  while (visited.size < lakes.length){
+    let bestFrom = -1;
+    let bestTo = -1;
+    let bestDot = -Infinity;
+
+    for (const i of visited){
+      const li = lakes[i];
+      const vi = new THREE.Vector3(li.dir[0], li.dir[1], li.dir[2]).normalize();
+      for (let j = 0; j < lakes.length; j++){
+        if (visited.has(j)) continue;
+        const lj = lakes[j];
+        const vj = new THREE.Vector3(lj.dir[0], lj.dir[1], lj.dir[2]).normalize();
+        const dot = vi.dot(vj);
+        if (dot > bestDot){
+          bestDot = dot;
+          bestFrom = i;
+          bestTo = j;
+        }
+      }
+    }
+
+    if (bestFrom === -1 || bestTo === -1) break;
+    visited.add(bestTo);
+
+    const lA = lakes[bestFrom];
+    const lB = lakes[bestTo];
+    const dirA = new THREE.Vector3(lA.dir[0], lA.dir[1], lA.dir[2]).normalize();
+    const dirB = new THREE.Vector3(lB.dir[0], lB.dir[1], lB.dir[2]).normalize();
+
     const angle = dirA.angleTo(dirB);
-    const segments = Math.max(24, Math.min(120, Math.ceil(angle * 45)));
+    const segments = Math.max(16, Math.min(96, Math.ceil(angle * 36)));
+    const points = [];
+    const qStart = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirA);
+    const qEnd = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirB);
+    const qInterp = new THREE.Quaternion();
 
-    qStart.setFromUnitVectors(yAxis, dirA);
-    qEnd.setFromUnitVectors(yAxis, dirB);
+    const rA = Number(lA.surfaceR || PLANET_RADIUS);
+    const rB = Number(lB.surfaceR || PLANET_RADIUS);
+    const arcLift = (lA.side === -1 && lB.side === -1) ? -28 : 28;
+    const maxElevation = Math.sin(Math.min(Math.PI, angle) * 0.5) * 420;
 
-    let currentLandSegment = [];
     for (let s = 0; s <= segments; s++){
       const t = s / segments;
       qInterp.slerpQuaternions(qStart, qEnd, t);
       const pDir = new THREE.Vector3(0, 1, 0).applyQuaternion(qInterp).normalize();
-      const terrain = sampleTerrainAtDir(pDir);
-      const surfaceR = terrain.isPassThrough ? PLANET_RADIUS : (terrain.outerSolidR + 1.2);
-      const pt = pDir.multiplyScalar(surfaceR);
-
-      if (isPointOnLandForRiver(pt)){
-        currentLandSegment.push(pt);
-      } else if (currentLandSegment.length >= 2){
-        const ribbonGeo = buildRiverRibbonGeometry(currentLandSegment, 2.8);
-        riverFlowsGroup.add(new THREE.Mesh(ribbonGeo, riverFlowMat));
-        currentLandSegment = [];
-      } else {
-        currentLandSegment = [];
-      }
+      const baseR = THREE.MathUtils.lerp(rA, rB, t);
+      const archOffset = Math.sin(t * Math.PI) * maxElevation + arcLift;
+      points.push(pDir.multiplyScalar(baseR + archOffset));
     }
 
-    if (currentLandSegment.length >= 2){
-      const ribbonGeo = buildRiverRibbonGeometry(currentLandSegment, 2.8);
-      riverFlowsGroup.add(new THREE.Mesh(ribbonGeo, riverFlowMat));
-    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: RIVER_LINK_COLOR,
+      transparent: true,
+      opacity: 0.55
+    });
+    riverFlowsGroup.add(new THREE.Line(lineGeo, lineMat));
+
+    const endpointsGeo = new THREE.BufferGeometry().setFromPoints([
+      points[0],
+      points[points.length - 1]
+    ]);
+    riverFlowsGroup.add(new THREE.Points(endpointsGeo, endpointMat));
   }
+
+  endpointMat.dispose();
+  riverFlowsGroup.traverse(o => { o.frustumCulled = false; });
 }
+
 
 function updateRiverFlows(nowMs, dt){
   riverFlowMat.uniforms.uTime.value += dt;
@@ -7065,9 +7009,8 @@ function applyPendulumSelfLeveling(hasControlInput, gravityVec){
 }
 
 function applyWireframeMode(){
-  const excludedMaterials = new Set([
-    riverFlowMat
-  ]);
+  const excludedMaterials = new Set();
+
 
 
   scene.traverse(obj => {
