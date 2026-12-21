@@ -1792,9 +1792,10 @@ function createRefractiveWaterMaterial(baseOpacity, timeUniform){
         float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.4);
 
         vec3 refractDir = refract(-viewDir, n, 0.75);
-        float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 0.45);⁠
-⁠        float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 0.36);⁠
-⁠        float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.3);⁠  
+      float waveA = sin(vWorldPosition.x * 0.035 + refractDir.x * 4.5 + uTime * 0.45);
+      float waveB = cos(vWorldPosition.z * 0.035 + refractDir.z * 4.5 - uTime * 0.36);
+      float waveC = sin((vWorldPosition.y + vWorldPosition.x) * 0.025 + uTime * 0.3);
+
 
         float shimmer = clamp((waveA * 0.45 + waveB * 0.35 + waveC * 0.2) * 0.5 + 0.5, 0.0, 1.0);
         float caustic = pow(shimmer, 3.2);
@@ -2449,12 +2450,17 @@ const ringBands = [
 
 
 let ringIdxCounter = 0;
+const RING_LAYER_DENSITY = 0.5;
+
 ringBands.forEach((band) => {
-  for (let i = 0; i < band.latSteps; i++){
-    const v = (i + 0.5) / band.latSteps;
-    const lat = -1.2 + v * 2.4;
-    for (let j = 0; j < band.lonSteps; j++){
-      const lon = (j / band.lonSteps) * Math.PI * 2 + i * 0.25;
+const effLatSteps = Math.max(1, Math.round(band.latSteps * RING_LAYER_DENSITY));
+const effLonSteps = Math.max(1, Math.round(band.lonSteps * RING_LAYER_DENSITY));
+for (let i = 0; i < effLatSteps; i++){
+  const v = (i + 0.5) / effLatSteps;
+  const lat = -1.2 + v * 2.4;
+  for (let j = 0; j < effLonSteps; j++){
+    const lon = (j / effLonSteps) * Math.PI * 2 + i * 0.25;
+
       const dir = new THREE.Vector3(
         Math.cos(lat) * Math.cos(lon),
         Math.sin(lat),
@@ -5351,9 +5357,10 @@ function rebuildLakeRiversIfNeeded(){
 
 
 function updateRiverFlows(nowMs, dt){
-  riverFlowMat.uniforms.uTime.value += dt;
+  waterTimeUniform.value += dt;
   rebuildLakeRiversIfNeeded();
 }
+
 /* =========================================================
    CENTRAL CRYSTAL (CORE POOL & BANK-DIRECTED GROWTH)
    ========================================================= */
